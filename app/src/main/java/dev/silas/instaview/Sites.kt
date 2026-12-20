@@ -19,7 +19,17 @@ data class Site(
     val trackingParams: Set<String> = emptySet(),
     /** Public embed page for a single post (usually without login wall), or null. */
     val embed: (path: String) -> String? = { null },
+    /** Account handle if the path is a profile page (e.g. "natgeo", "@user", "r/kotlin"), else null. */
+    val profile: (path: String) -> String? = { null },
+    val profileUrl: (handle: String) -> String = { "$home$it" },
+    /** Stories page for a handle; null where the site has no story pages. */
+    val storyUrl: ((handle: String) -> String)? = null,
 )
+
+/** Single-segment profile paths like /natgeo/, minus the site's own top-level pages. */
+private fun topLevelProfile(pattern: String, reserved: Set<String>): (String) -> String? = { path ->
+    Regex("^/($pattern)/?$").find(path)?.groupValues?.get(1)?.takeIf { it.lowercase() !in reserved }
+}
 
 object Sites {
 
@@ -37,6 +47,12 @@ object Sites {
                     "https://www.instagram.com/$kind/${it.groupValues[2]}/embed/captioned/"
                 }
             },
+            profile = topLevelProfile(
+                "[A-Za-z0-9._]{1,30}",
+                setOf("explore", "reels", "reel", "p", "tv", "stories", "direct", "accounts", "about", "legal",
+                    "developer", "privacy", "terms", "challenge", "emails", "session", "web", "api", "graphql", "static"),
+            ),
+            storyUrl = { "https://www.instagram.com/stories/$it/" },
         ),
         Site(
             name = "TikTok",
@@ -47,6 +63,7 @@ object Sites {
             embed = { path ->
                 Regex("^/@[^/]+/(?:video|photo)/(\\d+)").find(path)?.let { "https://www.tiktok.com/embed/v2/${it.groupValues[1]}" }
             },
+            profile = { path -> Regex("^/(@[A-Za-z0-9._]+)/?$").find(path)?.groupValues?.get(1) },
         ),
         Site(
             name = "X",
@@ -60,6 +77,11 @@ object Sites {
                     "https://platform.twitter.com/embed/Tweet.html?id=${it.groupValues[1]}&dnt=true"
                 }
             },
+            profile = topLevelProfile(
+                "[A-Za-z0-9_]{1,15}",
+                setOf("home", "explore", "notifications", "messages", "i", "search", "settings", "compose", "login",
+                    "logout", "signup", "tos", "privacy", "jobs", "premium", "communities", "lists", "bookmarks"),
+            ),
         ),
         Site(
             name = "Threads",
@@ -72,6 +94,7 @@ object Sites {
                     "https://www.threads.com/${it.groupValues[1]}/post/${it.groupValues[2]}/embed"
                 }
             },
+            profile = { path -> Regex("^/(@[A-Za-z0-9._]+)/?$").find(path)?.groupValues?.get(1) },
         ),
         Site(
             name = "Reddit",
@@ -79,6 +102,12 @@ object Sites {
             inAppDomains = setOf("reddit.com", "redd.it", "redditmedia.com", "redditstatic.com", "redditinc.com"),
             home = "https://www.reddit.com/",
             trackingParams = setOf("share_id", "ref", "ref_source", "ref_campaign", "rdt"),
+            profile = { path ->
+                Regex("^/(r|u|user)/([A-Za-z0-9_-]+)/?$").find(path)?.let {
+                    (if (it.groupValues[1] == "r") "r/" else "u/") + it.groupValues[2]
+                }
+            },
+            profileUrl = { "https://www.reddit.com/$it/" },
         ),
         Site(
             name = "Facebook",
@@ -86,6 +115,12 @@ object Sites {
             inAppDomains = setOf("facebook.com", "fb.com", "fb.watch", "fbcdn.net", "fbsbx.com", "facebook.net"),
             home = "https://www.facebook.com/",
             trackingParams = setOf("mibextid", "rdid", "sfnsn", "__cft__", "__tn__", "eav"),
+            profile = topLevelProfile(
+                "[A-Za-z0-9.]{5,50}",
+                setOf("watch", "groups", "marketplace", "events", "pages", "login", "reel", "reels", "stories",
+                    "photo", "photos", "videos", "gaming", "friends", "messages", "notifications", "settings",
+                    "help", "privacy", "policies", "bookmarks", "search", "share", "story.php", "profile.php"),
+            ),
         ),
         Site(
             name = "Pinterest",
@@ -93,6 +128,11 @@ object Sites {
             inAppDomains = setOf("pinterest.com", "pinterest.de", "pin.it", "pinimg.com"),
             home = "https://www.pinterest.com/",
             trackingParams = setOf("invite_code", "sender", "sfo", "mweb_unauth_id"),
+            profile = topLevelProfile(
+                "[A-Za-z0-9_]{3,30}",
+                setOf("pin", "search", "ideas", "today", "explore", "login", "signup", "settings", "business",
+                    "news_hub", "videos", "shopping", "categories", "topics", "about", "_"),
+            ),
         ),
     )
 
@@ -116,6 +156,15 @@ object Sites {
     fun siteFor(url: String): Site? = host(url)?.let { h -> ALL.firstOrNull { h in it.hosts } }
 
     fun isHandled(url: String): Boolean = siteFor(url) != null
+
+    fun byName(name: String): Site? = ALL.firstOrNull { it.name == name }
+
+    /** The followable account behind a profile URL, or null if the page isn't a profile. */
+    fun profileOf(url: String): Follow? {
+        val site = siteFor(url) ?: return null
+        val path = parse(url)?.rawPath ?: return null
+        return site.profile(path)?.let { Follow(site.name, it) }
+    }
 
     /** Decide what to do with a top-level navigation the page started. */
     fun classify(url: String): Action {

@@ -30,6 +30,10 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
 - **Desktop site** (menu toggle): desktop pages don't push app installs at all; useful when the
   mobile page is stubborn (TikTok especially).
 - **Embed view** (menu toggle): single posts open via the site's public embed page where one exists.
+- **Following** (⋮ → *Follow @user* on any profile, ⋮ → *Following* for the list): a follow list kept
+  only on the device, no account needed. Tap opens the profile, **Stories** opens Instagram stories
+  (Instagram shows those only when you're logged in inside InstaView). Export/import as JSON.
+  Followed accounts also appear on the start page. There's deliberately no background feed/scraper.
 - Logins persist (cookies), fullscreen video and photo upload work.
 - Links to other sites open in your normal browser.
 
