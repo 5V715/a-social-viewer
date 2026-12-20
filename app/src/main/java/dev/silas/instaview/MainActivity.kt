@@ -42,6 +42,12 @@ class MainActivity : Activity() {
     private var desktopMode = false
     private lateinit var mobileUserAgent: String
     private val follows by lazy { FollowStore(this) }
+    private val viewerPrefs by lazy { StoryViewerPrefs(this) }
+    private val fillScript by lazy { assets.open("viewerfill.js").bufferedReader().use { it.readText() } }
+    private val pageReportScript by lazy { assets.open("pagereport.js").bufferedReader().use { it.readText() } }
+    /** Username to type into the story viewer's search box once its page has loaded. */
+    private var pendingFill: String? = null
+    private var fillTries = 0
     private val cleanupScript by lazy { assets.open("cleanup.js").bufferedReader().use { it.readText() } }
     private val privacyScript by lazy { assets.open("privacy.js").bufferedReader().use { it.readText() } }
     private var customView: View? = null
@@ -127,6 +133,11 @@ class MainActivity : Activity() {
     // --- Loading -------------------------------------------------------------------------------
 
     private fun urlFrom(intent: Intent?): String? = when (intent?.action) {
+        ACTION_VIEW_STORIES -> intent.getStringExtra(EXTRA_HANDLE)?.let { handle ->
+            val address = viewerPrefs.address
+            pendingFill = if (StoryViewer.needsSearch(address)) handle.removePrefix("@") else null
+            StoryViewer.urlFor(address, handle)
+        }
         Intent.ACTION_VIEW -> intent.dataString?.takeIf { Sites.isHandled(it) }
         Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Sites.extractFromText(it) }
             .also { if (it == null) toast(R.string.no_instagram_link) }
@@ -211,6 +222,7 @@ class MainActivity : Activity() {
                 R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
                 R.id.action_link_settings -> openLinkSettings()
                 R.id.action_report -> reportOverlay()
+                R.id.action_report_page -> reportPage()
                 else -> return@setOnMenuItemClickListener false
             }
             true
@@ -241,7 +253,7 @@ class MainActivity : Activity() {
                 val raw = request.url.toString()
                 // Skip redirect wrappers (l.instagram.com/?u=…) and strip tracking parameters.
                 val url = Privacy.cleanLink(raw)
-                return when (Sites.classify(url)) {
+                return when (Sites.classify(url, setOfNotNull(viewerPrefs.host))) {
                     Sites.Action.LOAD_IN_APP -> {
                         // Short links (vm.tiktok.com, pin.it, …) only reveal the post after a redirect.
                         val embed = if (embedMode && request.isRedirect) Sites.embedUrl(url) else null
@@ -279,7 +291,10 @@ class MainActivity : Activity() {
                 injectCleanup(view)
                 progress.visibility = View.GONE
                 if (url.startsWith("http")) {
-                    toolbar.title = Sites.siteFor(Sites.unembed(url))?.name ?: getString(R.string.app_name)
+                    val onViewer = viewerPrefs.host?.let { Uri.parse(url).host?.endsWith(it) } == true
+                    toolbar.title = if (onViewer) getString(R.string.stories)
+                    else Sites.siteFor(Sites.unembed(url))?.name ?: getString(R.string.app_name)
+                    if (onViewer && pendingFill != null) startFill()
                 }
             }
         }
@@ -348,6 +363,45 @@ class MainActivity : Activity() {
             useWideViewPort = desktopMode
             loadWithOverviewMode = desktopMode
         }
+    }
+
+    /** Story viewer: types the username into the viewer's search box; retries while the page renders. */
+    private fun startFill() {
+        fillTries = 0
+        fillStep()
+    }
+
+    private fun fillStep() {
+        val name = pendingFill ?: return
+        webView.evaluateJavascript("$fillScript\n;window.__ivFill(${JSONObject.quote(name)})") { result ->
+            when {
+                result?.contains("submitted") == true -> pendingFill = null
+                ++fillTries < FILL_TRIES -> webView.postDelayed(::fillStep, FILL_DELAY_MS)
+                else -> {
+                    pendingFill = null
+                    toast(getString(R.string.viewer_no_search_box, name))
+                }
+            }
+        }
+    }
+
+    /** Debug: summary of the page's forms, buttons, media and link patterns (see pagereport.js). */
+    private fun reportPage() {
+        if (webView.url?.startsWith("http") != true) return
+        webView.evaluateJavascript("$pageReportScript\n;window.__ivPageReport()") { result ->
+            val report = runCatching { org.json.JSONTokener(result).nextValue() as? String }.getOrNull()
+            if (report == null) toast(R.string.report_failed) else shareReport("InstaView page report", report)
+        }
+    }
+
+    private fun shareReport(subject: String, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, subject)
+            .putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(
+            Intent.createChooser(send, subject)
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java))),
+        )
     }
 
     /** Debug: collects the page's floating elements (see cleanup.js) and opens the share sheet. */
@@ -463,11 +517,16 @@ class MainActivity : Activity() {
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
-    private companion object {
-        const val REQUEST_FILE = 1
-        const val PREF_EMBED = "embed_mode"
-        const val PREF_FILTER = "filter_overlays"
-        const val PREF_DESKTOP = "desktop_mode"
-        const val PREF_HINT_DISMISSED = "link_hint_dismissed"
+    companion object {
+        /** Opens Instagram stories of [EXTRA_HANDLE] in the configured viewer (see [StoryViewer]). */
+        const val ACTION_VIEW_STORIES = "dev.silas.instaview.VIEW_STORIES"
+        const val EXTRA_HANDLE = "handle"
+        private const val FILL_TRIES = 15
+        private const val FILL_DELAY_MS = 800L
+        private const val REQUEST_FILE = 1
+        private const val PREF_EMBED = "embed_mode"
+        private const val PREF_FILTER = "filter_overlays"
+        private const val PREF_DESKTOP = "desktop_mode"
+        private const val PREF_HINT_DISMISSED = "link_hint_dismissed"
     }
 }

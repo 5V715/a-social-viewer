@@ -2,6 +2,6 @@
   "name": "instaview-webtest",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node cleanup.test.mjs && node privacy.test.mjs && node taps.test.mjs && node extract.test.mjs && node capture.test.mjs" },
+  "scripts": { "test": "node cleanup.test.mjs && node privacy.test.mjs && node taps.test.mjs && node extract.test.mjs && node capture.test.mjs && node viewer.test.mjs" },
   "devDependencies": { "playwright": "1.63.0" }
 }

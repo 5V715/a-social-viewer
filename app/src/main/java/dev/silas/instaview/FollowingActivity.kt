@@ -41,6 +41,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
 
     private lateinit var store: FollowStore
     private lateinit var feeds: FeedStore
+    private val viewerPrefs by lazy { StoryViewerPrefs(this) }
     private lateinit var checker: FeedChecker
     private lateinit var toolbar: Toolbar
     private lateinit var adapter: FollowAdapter
@@ -73,6 +74,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
                 when (item.itemId) {
                     R.id.action_add -> showAddDialog()
                     R.id.action_check -> startCheck(force = true)
+                    R.id.action_viewer -> showViewerDialog()
                     R.id.action_export -> exportList()
                     R.id.action_import -> importList()
                     else -> return@setOnMenuItemClickListener false
@@ -188,7 +190,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         when (action) {
             "all" -> { feedFilter = null; renderFeed(inPlace = false) }
             "profile" -> f?.profileUrl?.let(::open)
-            "stories" -> f?.storyUrl?.let(::open)
+            "stories" -> f?.let(::openStories)
             "seen" -> { store.all().forEach(feeds::clearNew); renderFeed(inPlace = true); adapter.notifyDataSetChanged() }
             "add" -> showAddDialog()
             "check" -> startCheck(force = true)
@@ -321,6 +323,52 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         adapter.notifyDataSetChanged()
     }
 
+    /** Instagram stories via the configured viewer (no login needed), else Instagram's own page. */
+    private fun openStories(f: Follow) {
+        if (f.site == "Instagram" && StoryViewer.isValid(viewerPrefs.address)) {
+            startActivity(
+                Intent(MainActivity.ACTION_VIEW_STORIES).setClass(this, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_HANDLE, f.handle),
+            )
+        } else {
+            f.storyUrl?.let(::open)
+        }
+    }
+
+    private fun showViewerDialog() {
+        val input = EditText(this).apply {
+            setText(viewerPrefs.address)
+            hint = getString(R.string.viewer_hint)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_CLASS_TEXT
+            setSingleLine()
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, 0)
+            addView(input)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.viewer_title)
+            .setMessage(R.string.viewer_message)
+            .setView(box)
+            .setPositiveButton(R.string.viewer_save, null) // validated below
+            .setNeutralButton(R.string.viewer_use_instagram) { _, _ -> viewerPrefs.address = "" }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val address = input.text.toString().trim()
+                if (address.isNotEmpty() && !StoryViewer.isValid(address)) {
+                    input.error = getString(R.string.viewer_invalid)
+                } else {
+                    viewerPrefs.address = address
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun open(url: String) {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), this, MainActivity::class.java))
     }
@@ -407,7 +455,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
             view.findViewById<Button>(R.id.stories).apply {
                 val story = f.storyUrl
                 visibility = if (story != null) View.VISIBLE else View.GONE
-                setOnClickListener { story?.let(::open) }
+                setOnClickListener { openStories(f) }
             }
             return view
         }

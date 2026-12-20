@@ -11,6 +11,10 @@
         android:showAsAction="ifRoom"
         android:title="@string/action_check" />
     <item
+        android:id="@+id/action_viewer"
+        android:showAsAction="never"
+        android:title="@string/action_viewer" />
+    <item
         android:id="@+id/action_export"
         android:showAsAction="never"
         android:title="@string/action_export" />

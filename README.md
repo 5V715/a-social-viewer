@@ -44,7 +44,13 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
   scripts) for exact dates, captions and thumbnails. No extra requests, nothing leaves the device.
   Dates otherwise come from post ids (Instagram/Threads shortcodes, TikTok, X) or the page.
   Works best for Instagram, TikTok, Threads, Reddit and Pinterest; X shows little when logged out,
-  Facebook isn't supported. Instagram stories need a login inside InstaView.
+  Facebook isn't supported.
+- **Instagram stories**: Instagram shows them only when logged in. The Stories button therefore opens a
+  configurable **story viewer** site (Following → ⋮ → *Story viewer…*, default storiesig.info) and types
+  the username into its search box; use `{user}` in the address for sites with one page per account.
+  Leave it empty to use Instagram's own stories page (log in inside InstaView). The viewer site sees
+  which accounts you look up. ⋮ → *Report page structure…* summarises any page's forms, media and
+  link patterns, for adding support for new sites.
 - **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
   are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/instaview/Privacy.kt));
   redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;

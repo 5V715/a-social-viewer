@@ -94,6 +94,13 @@ const cases = {
         <span id="tag" style="position:absolute;bottom:8px;left:8px">Log in to like · 2 days ago</span></article>${FEED}`,
     hidden: [], visible: ['#tag'],
   },
+  'viewer search box in a nag-worded hero stays; login modal with password goes': {
+    html: `<div id="hero" style="position:fixed;top:0;left:0;right:0;height:300px;background:#fff">
+        View Instagram stories anonymously <input id="q" placeholder="Username"><button>Download</button></div>
+      <div id="login" role="dialog" style="position:fixed;inset:40% 10%;background:#fff">Log in
+        <input name="username"><input type="password" name="password"></div>`,
+    hidden: ['#login'], visible: ['#hero', '#q'],
+  },
   'report lists floating elements with decisions': {
     html: `<main>${FEED}</main><div id="modal" role="dialog" style="position:fixed;inset:30% 10%;background:#fff">Log in</div>
       <nav id="nav" style="position:fixed;top:0;height:40px;width:100%">Home</nav>`,
