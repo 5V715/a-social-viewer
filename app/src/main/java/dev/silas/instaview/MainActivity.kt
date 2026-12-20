@@ -208,7 +208,16 @@ class MainActivity : Activity() {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
                 return when (Sites.classify(url)) {
-                    Sites.Action.LOAD_IN_APP -> false
+                    Sites.Action.LOAD_IN_APP -> {
+                        // Short links (vm.tiktok.com, pin.it, …) only reveal the post after a redirect.
+                        val embed = if (embedMode && request.isRedirect) Sites.embedUrl(Sites.clean(url)) else null
+                        if (embed != null && embed != url) {
+                            view.loadUrl(embed)
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     Sites.Action.BLOCK -> true // store / app-open redirects: swallow silently
                     Sites.Action.OPEN_EXTERNALLY -> {
                         if (request.hasGesture() || request.isRedirect) openExternal(url)
