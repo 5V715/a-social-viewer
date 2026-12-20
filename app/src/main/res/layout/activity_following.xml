@@ -18,16 +18,26 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <!-- Loads profiles for new-post checks; kept laid out (so pages render and lazy-load)
+             but covered by the list. -->
+        <WebView
+            android:id="@+id/checker"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="noHideDescendants" />
+
         <ListView
             android:id="@+id/list"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:background="?android:attr/colorBackground" />
 
         <TextView
             android:id="@+id/empty"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:gravity="center"
+            android:background="?android:attr/colorBackground"
             android:padding="32dp"
             android:text="@string/following_empty"
             android:textAppearance="?android:attr/textAppearanceMedium" />

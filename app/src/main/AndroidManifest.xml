@@ -10,6 +10,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.InstaView">
 
+        <!-- No usage/crash metrics from WebView to Google. -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+        <!-- Safe Browsing sends URL hash prefixes to Google; off to keep browsing private. -->
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="false" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
