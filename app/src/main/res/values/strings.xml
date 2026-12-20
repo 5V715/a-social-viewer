@@ -5,6 +5,8 @@
     <string name="action_reload">Reload</string>
     <string name="action_home">Site home</string>
     <string name="action_embed">Embed view (no login wall)</string>
+    <string name="action_filter">Hide overlays &amp; app nags</string>
+    <string name="action_desktop">Desktop site</string>
     <string name="action_share">Share link</string>
     <string name="action_browser">Open in browser…</string>
     <string name="action_link_settings">Link settings</string>

@@ -1,0 +1,7 @@
+{
+  "name": "instaview-webtest",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node cleanup.test.mjs" },
+  "devDependencies": { "playwright": "1.63.0" }
+}

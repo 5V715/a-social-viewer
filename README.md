@@ -23,6 +23,12 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
 - Blocks "open in app" redirects (`intent://`, `instagram://`, `snssdk…://`, `market://`, Play Store,
   onelink/app.link) and drops the `; wv` WebView marker from the user agent to cut down install nags.
 - Strips share-tracking parameters (`igsh`, `_t`/`_r`, `s`/`t`, `share_id`, `utm_*`, `fbclid`, …).
+- **Hides overlays** (on by default, ⋮ → *Hide overlays & app nags*): app banners, "open in app",
+  login / sign-up / cookie / promo pop-ups and their dimmed backdrops are hidden, scrolling is
+  unlocked and blur removed. Anything containing a video or lots of text is never touched.
+  Logic: [`cleanup.js`](app/src/main/assets/cleanup.js), tested in headless Chromium (`webtest/`).
+- **Desktop site** (menu toggle): desktop pages don't push app installs at all; useful when the
+  mobile page is stubborn (TikTok especially).
 - **Embed view** (menu toggle): single posts open via the site's public embed page where one exists.
 - Logins persist (cookies), fullscreen video and photo upload work.
 - Links to other sites open in your normal browser.
@@ -41,6 +47,7 @@ installed it may still win for its domains — disable or uninstall it.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+cd webtest && npm ci && npx playwright install chromium && npm test   # overlay filter tests
 ```
 
 CI builds debug and release APKs on every push and PR (workflow artifacts). Pushing a `v*` tag

@@ -1,0 +1,105 @@
+// Runs app/src/main/assets/cleanup.js against synthetic pages in headless Chromium.
+// Usage: node webtest/cleanup.test.mjs   (needs the `playwright` package and its Chromium)
+import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const script = readFileSync(new URL('../app/src/main/assets/cleanup.js', import.meta.url), 'utf8');
+
+const FEED = Array.from({ length: 30 }, (_, i) => `<article style="height:300px">Post ${i}</article>`).join('');
+
+const cases = {
+  'instagram login wall': {
+    html: `<style>body{overflow:hidden}</style>
+      <main id="content" style="filter:blur(6px)">${FEED}</main>
+      <div id="backdrop" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div>
+      <div id="modal" role="dialog" style="position:fixed;top:30%;left:10%;right:10%;background:#fff">
+        Log in to continue <button>Log in</button> <button>Not now</button></div>`,
+    hidden: ['#modal', '#backdrop'], visible: ['#content'],
+    check: async (p) => {
+      assert.notEqual(await p.$eval('body', (b) => getComputedStyle(b).overflowY), 'hidden', 'scroll unlocked');
+      assert.equal(await p.$eval('#content', (e) => getComputedStyle(e).filter), 'none', 'blur removed');
+    },
+  },
+  'open in app banner + bottom sign-up bar': {
+    html: `<nav id="nav" style="position:fixed;top:0;left:0;right:0;height:50px;background:#fff">Home Search Reels Profile</nav>
+      <main>${FEED}</main>
+      <div id="banner" style="position:fixed;bottom:0;left:0;right:0;height:60px;background:#fff">Watch this on the TikTok app <a href="intent://x">Open</a></div>
+      <div id="bar" style="position:sticky;bottom:80px;height:40px">Sign up to see more</div>`,
+    hidden: ['#banner', '#bar'], visible: ['#nav'],
+  },
+  'video player with login hint stays': {
+    html: `<div id="player" style="position:fixed;inset:0;background:#000">
+        <video src="" style="width:100%;height:100%"></video><span>Log in to follow</span></div>`,
+    hidden: [], visible: ['#player'],
+  },
+  'cookie dialog and promo sheet (de)': {
+    html: `<main>${FEED}</main>
+      <div id="cookie" aria-modal="true" style="position:fixed;bottom:0;left:0;right:0;background:#fff">Cookies von Instagram erlauben?</div>
+      <div id="promo" style="position:fixed;bottom:100px;left:0;right:0;background:#fff">App öffnen für das beste Erlebnis</div>`,
+    hidden: ['#cookie', '#promo'], visible: [],
+  },
+  'long content dialog stays': {
+    html: `<main>${FEED}</main><div id="post" role="dialog" style="position:fixed;inset:5%;background:#fff;overflow:auto">
+      ${'Caption text with log in mention. '.repeat(40)}</div>`,
+    hidden: [], visible: ['#post'],
+  },
+  'class-based promos (reddit xpromo, smart banner)': {
+    html: `<main id="m">${FEED}</main><div id="x" class="xpromo-bottom-sheet">Reddit is better</div>
+      <div id="s" class="SmartBanner_root__abc">Get it</div>`,
+    hidden: ['#x', '#s'], visible: ['#m'],
+  },
+  'sticky content header stays': {
+    html: `<main><h2 id="h" style="position:sticky;top:0;background:#fff">Trending now</h2>${FEED}</main>`,
+    hidden: [], visible: ['#h'],
+  },
+  'no sweep loop when idle': {
+    html: `<style>body{overflow:hidden}</style><main id="content" style="filter:blur(4px)">${FEED}</main>
+      <div id="modal" role="dialog" style="position:fixed;inset:30% 10%;background:#fff">Log in</div>`,
+    after: async (p) => {
+      const before = await p.evaluate(() => window.__iv.sweeps);
+      await p.waitForTimeout(2000);
+      const after = await p.evaluate(() => window.__iv.sweeps);
+      assert.ok(after - before <= 1, `sweeps kept running while idle: ${after - before}`);
+    },
+    hidden: ['#modal'], visible: ['#content'],
+  },
+  'late modal after scrolling (SPA)': {
+    html: `<main id="m">${FEED}</main>`,
+    after: async (p) => {
+      await p.evaluate(() => {
+        const d = document.createElement('div');
+        d.id = 'late';
+        d.setAttribute('role', 'dialog');
+        d.style.cssText = 'position:fixed;inset:20% 10%;background:#fff';
+        d.textContent = 'Sign up for TikTok';
+        document.body.appendChild(d);
+      });
+      await p.waitForTimeout(500);
+    },
+    hidden: ['#late'], visible: ['#m'],
+  },
+};
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+let failed = 0;
+for (const [name, c] of Object.entries(cases)) {
+  const page = await ctx.newPage();
+  try {
+    await page.setContent(`<!doctype html><html><head></head><body style="margin:0">${c.html}</body></html>`);
+    await page.evaluate(script);
+    await page.waitForTimeout(400);
+    if (c.after) await c.after(page);
+    for (const sel of c.hidden) assert.equal(await page.isVisible(sel), false, `${sel} should be hidden`);
+    for (const sel of c.visible) assert.equal(await page.isVisible(sel), true, `${sel} should stay visible`);
+    if (c.check) await c.check(page);
+    console.log(`ok   ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${name}: ${e.message}`);
+  }
+  await page.close();
+}
+await browser.close();
+process.exit(failed ? 1 : 0);
