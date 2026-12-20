@@ -1,0 +1,192 @@
+package dev.silas.instaview
+
+import java.net.URI
+import java.net.URISyntaxException
+
+/**
+ * A social site whose links InstaView handles. Keep [hosts] in sync with the VIEW intent filter in
+ * AndroidManifest.xml (a unit test checks this).
+ */
+data class Site(
+    val name: String,
+    /** Exact hosts claimed in the manifest. */
+    val hosts: Set<String>,
+    /** Domains (and their subdomains) the site needs inside the WebView: CDNs, login, short links. */
+    val inAppDomains: Set<String>,
+    val home: String,
+    /** Host every link is rewritten to, or null to keep the host as is. */
+    val canonicalHost: String? = null,
+    val trackingParams: Set<String> = emptySet(),
+    /** Public embed page for a single post (usually without login wall), or null. */
+    val embed: (path: String) -> String? = { null },
+)
+
+object Sites {
+
+    val ALL: List<Site> = listOf(
+        Site(
+            name = "Instagram",
+            hosts = setOf("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am"),
+            inAppDomains = setOf("instagram.com", "cdninstagram.com", "instagr.am", "facebook.com", "fbcdn.net", "fbsbx.com"),
+            home = "https://www.instagram.com/",
+            canonicalHost = "www.instagram.com",
+            trackingParams = setOf("igsh", "igshid", "ig_rid", "img_index_hint"),
+            embed = { path ->
+                Regex("^/(?:[^/]+/)?(p|reels?|tv)/([A-Za-z0-9_-]+)").find(path)?.let {
+                    val kind = if (it.groupValues[1] == "reels") "reel" else it.groupValues[1]
+                    "https://www.instagram.com/$kind/${it.groupValues[2]}/embed/captioned/"
+                }
+            },
+        ),
+        Site(
+            name = "TikTok",
+            hosts = setOf("tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"),
+            inAppDomains = setOf("tiktok.com", "tiktokcdn.com", "tiktokcdn-eu.com", "tiktokcdn-us.com", "tiktokv.com", "tiktokv.eu", "ttwstatic.com", "byteoversea.com", "ibytedtos.com"),
+            home = "https://www.tiktok.com/",
+            trackingParams = setOf("_t", "_r", "is_from_webapp", "sender_device", "sender_web_id", "share_app_id", "share_item_id", "share_link_id", "social_sharing", "source", "tt_from", "u_code", "user_id", "web_id", "_d", "checksum", "sec_uid", "timestamp", "is_copy_url", "embed_source", "refer", "referer_url", "referer_video_id"),
+            embed = { path ->
+                Regex("^/@[^/]+/(?:video|photo)/(\\d+)").find(path)?.let { "https://www.tiktok.com/embed/v2/${it.groupValues[1]}" }
+            },
+        ),
+        Site(
+            name = "X",
+            hosts = setOf("x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"),
+            inAppDomains = setOf("x.com", "twitter.com", "twimg.com", "t.co", "pscp.tv", "periscope.tv"),
+            home = "https://x.com/",
+            canonicalHost = "x.com",
+            trackingParams = setOf("s", "t", "ref_src", "ref_url"),
+            embed = { path ->
+                Regex("^/[^/]+/status(?:es)?/(\\d+)").find(path)?.let {
+                    "https://platform.twitter.com/embed/Tweet.html?id=${it.groupValues[1]}&dnt=true"
+                }
+            },
+        ),
+        Site(
+            name = "Threads",
+            hosts = setOf("threads.net", "www.threads.net", "threads.com", "www.threads.com"),
+            inAppDomains = setOf("threads.net", "threads.com", "cdninstagram.com", "instagram.com", "fbcdn.net", "facebook.com"),
+            home = "https://www.threads.com/",
+            trackingParams = setOf("igsh", "igshid", "xmt", "slof"),
+            embed = { path ->
+                Regex("^/(@[^/]+)/post/([A-Za-z0-9_-]+)").find(path)?.let {
+                    "https://www.threads.com/${it.groupValues[1]}/post/${it.groupValues[2]}/embed"
+                }
+            },
+        ),
+        Site(
+            name = "Reddit",
+            hosts = setOf("reddit.com", "www.reddit.com", "m.reddit.com", "old.reddit.com", "new.reddit.com", "redd.it"),
+            inAppDomains = setOf("reddit.com", "redd.it", "redditmedia.com", "redditstatic.com", "redditinc.com"),
+            home = "https://www.reddit.com/",
+            trackingParams = setOf("share_id", "ref", "ref_source", "ref_campaign", "rdt"),
+        ),
+        Site(
+            name = "Facebook",
+            hosts = setOf("facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com", "fb.com", "fb.watch", "www.fb.watch"),
+            inAppDomains = setOf("facebook.com", "fb.com", "fb.watch", "fbcdn.net", "fbsbx.com", "facebook.net"),
+            home = "https://www.facebook.com/",
+            trackingParams = setOf("mibextid", "rdid", "sfnsn", "__cft__", "__tn__", "eav"),
+        ),
+        Site(
+            name = "Pinterest",
+            hosts = setOf("pinterest.com", "www.pinterest.com", "de.pinterest.com", "pin.it"),
+            inAppDomains = setOf("pinterest.com", "pinterest.de", "pin.it", "pinimg.com"),
+            home = "https://www.pinterest.com/",
+            trackingParams = setOf("invite_code", "sender", "sfo", "mweb_unauth_id"),
+        ),
+    )
+
+    val ALL_HOSTS: Set<String> = ALL.flatMapTo(mutableSetOf()) { it.hosts }
+
+    /** Schemes the pages use to push towards a native app or an app store. */
+    private val BLOCKED_SCHEMES = setOf(
+        "intent", "market", "itms-apps", "itms-services",
+        "instagram", "fb", "fb-messenger", "barcelona",          // Meta (barcelona = Threads)
+        "snssdk1233", "snssdk1180", "snssdk1128", "tiktok",       // TikTok / ByteDance
+        "twitter", "reddit", "pinterest",
+    )
+
+    private val BLOCKED_HOSTS = setOf("play.google.com", "apps.apple.com", "itunes.apple.com", "app.adjust.com", "onelink.me", "app.link")
+
+    private val COMMON_TRACKING = setOf("fbclid", "gclid", "si")
+
+    enum class Action { LOAD_IN_APP, BLOCK, OPEN_EXTERNALLY }
+
+    /** The site a link was claimed for (exact manifest hosts only). */
+    fun siteFor(url: String): Site? = host(url)?.let { h -> ALL.firstOrNull { h in it.hosts } }
+
+    fun isHandled(url: String): Boolean = siteFor(url) != null
+
+    /** Decide what to do with a top-level navigation the page started. */
+    fun classify(url: String): Action {
+        val uri = parse(url) ?: return Action.BLOCK
+        val scheme = uri.scheme?.lowercase() ?: return Action.BLOCK
+        if (scheme in BLOCKED_SCHEMES || (scheme != "http" && scheme != "https")) return Action.BLOCK
+        val host = uri.host?.lowercase() ?: return Action.BLOCK
+        if (BLOCKED_HOSTS.any { host.matchesDomain(it) }) return Action.BLOCK
+        if (host == "platform.twitter.com") return Action.LOAD_IN_APP
+        if (ALL.any { site -> site.inAppDomains.any { host.matchesDomain(it) } }) return Action.LOAD_IN_APP
+        return Action.OPEN_EXTERNALLY
+    }
+
+    /** Force https, apply the site's canonical host and drop share-tracking query parameters. */
+    fun clean(url: String): String {
+        val site = siteFor(url) ?: return url
+        val uri = parse(url) ?: return url
+        val drop = site.trackingParams + COMMON_TRACKING
+        val query = uri.rawQuery
+            ?.split('&')
+            ?.filter { p ->
+                val key = p.substringBefore('=').lowercase()
+                p.isNotEmpty() && key !in drop && !key.startsWith("utm_")
+            }
+            ?.joinToString("&")
+            ?.ifEmpty { null }
+        val host = site.canonicalHost ?: uri.host.lowercase()
+        val path = uri.rawPath?.ifEmpty { "/" } ?: "/"
+        return buildString {
+            append("https://").append(host).append(path)
+            if (query != null) append('?').append(query)
+            uri.rawFragment?.let { append('#').append(it) }
+        }
+    }
+
+    fun embedUrl(url: String): String? {
+        val site = siteFor(url) ?: return null
+        val path = parse(url)?.rawPath ?: return null
+        return site.embed(path)
+    }
+
+    /** Maps an embed page back to the normal post URL, so share/open-in-browser use the real link. */
+    fun unembed(url: String): String {
+        val uri = parse(url) ?: return url
+        val path = uri.rawPath ?: return url
+        Regex("^/(p|reel|tv)/([A-Za-z0-9_-]+)/embed").find(path)?.takeIf { uri.host?.endsWith("instagram.com") == true }
+            ?.let { return "https://www.instagram.com/${it.groupValues[1]}/${it.groupValues[2]}/" }
+        Regex("^/embed/v2/(\\d+)").find(path)?.takeIf { uri.host?.endsWith("tiktok.com") == true }
+            ?.let { return "https://www.tiktok.com/@/video/${it.groupValues[1]}" }
+        Regex("^/(@[^/]+)/post/([A-Za-z0-9_-]+)/embed").find(path)?.takeIf { uri.host?.contains("threads.") == true }
+            ?.let { return "https://www.threads.com/${it.groupValues[1]}/post/${it.groupValues[2]}" }
+        if (uri.host == "platform.twitter.com") {
+            Regex("(?:^|&)id=(\\d+)").find(uri.rawQuery.orEmpty())
+                ?.let { return "https://x.com/i/status/${it.groupValues[1]}" }
+        }
+        return url
+    }
+
+    /** First handled link in shared text (e.g. "Look at this! https://vm.tiktok.com/…"). */
+    fun extractFromText(text: String): String? =
+        Regex("""https?://\S+""").findAll(text)
+            .map { it.value.trimEnd('.', ',', ')', ']', '"', '\'') }
+            .firstOrNull { isHandled(it) }
+
+    private fun String.matchesDomain(domain: String) = this == domain || endsWith(".$domain")
+
+    private fun host(url: String): String? = parse(url)?.host?.lowercase()
+
+    private fun parse(url: String): URI? = try {
+        URI(url.trim())
+    } catch (_: URISyntaxException) {
+        null
+    }
+}

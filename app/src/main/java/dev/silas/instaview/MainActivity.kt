@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -56,8 +57,10 @@ class MainActivity : Activity() {
             webView.restoreState(savedInstanceState)
         } else {
             val url = urlFrom(intent)
-            load(url ?: InstaUrls.HOME)
-            if (url == null) maybeShowLinkSetupHint()
+            if (url != null) load(url) else {
+                showStartPage()
+                maybeShowLinkSetupHint()
+            }
         }
     }
 
@@ -110,22 +113,35 @@ class MainActivity : Activity() {
     // --- Loading -------------------------------------------------------------------------------
 
     private fun urlFrom(intent: Intent?): String? = when (intent?.action) {
-        Intent.ACTION_VIEW -> intent.dataString?.takeIf { InstaUrls.isInstagram(it) }
-        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { InstaUrls.extractFromText(it) }
+        Intent.ACTION_VIEW -> intent.dataString?.takeIf { Sites.isHandled(it) }
+        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Sites.extractFromText(it) }
             .also { if (it == null) toast(R.string.no_instagram_link) }
         else -> null
     }
 
     private fun load(rawUrl: String) {
-        val clean = InstaUrls.clean(rawUrl)
-        val target = if (embedMode) InstaUrls.embedUrl(clean) ?: clean else clean
+        val clean = Sites.clean(rawUrl)
+        val target = if (embedMode) Sites.embedUrl(clean) ?: clean else clean
         webView.loadUrl(target)
     }
 
+    /** Local launcher page with one link per supported site. */
+    private fun showStartPage() {
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val (bg, fg) = if (dark) "#000" to "#eee" else "#fff" to "#111"
+        val links = Sites.ALL.joinToString("") { "<a href=\"${it.home}\">${it.name}</a>" }
+        val html = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>body{font-family:sans-serif;background:$bg;color:$fg;margin:24px}
+            a{display:block;padding:16px;margin:8px 0;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none;font-size:18px}
+            p{opacity:.7}</style><p>${getString(R.string.start_hint)}</p>$links"""
+        toolbar.title = getString(R.string.app_name)
+        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
     /** The canonical (non-embed) page currently shown, for sharing / opening elsewhere. */
-    private fun currentPageUrl(): String {
-        val url = webView.url ?: return InstaUrls.HOME
-        return InstaUrls.clean(url.replace(Regex("/embed(/captioned)?/?$"), "/"))
+    private fun currentPageUrl(): String? {
+        val url = webView.url?.takeIf { it.startsWith("http") } ?: return null
+        return Sites.clean(Sites.unembed(url))
     }
 
     // --- UI ------------------------------------------------------------------------------------
@@ -136,15 +152,15 @@ class MainActivity : Activity() {
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_reload -> webView.reload()
-                R.id.action_home -> load(InstaUrls.HOME)
+                R.id.action_home -> currentPageUrl()?.let { Sites.siteFor(it) }?.let { load(it.home) } ?: showStartPage()
                 R.id.action_embed -> {
                     embedMode = !embedMode
                     item.isChecked = embedMode
                     getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_EMBED, embedMode).apply()
-                    load(currentPageUrl())
+                    currentPageUrl()?.let { load(it) }
                 }
-                R.id.action_share -> share(currentPageUrl())
-                R.id.action_browser -> openInOtherApp(currentPageUrl())
+                R.id.action_share -> currentPageUrl()?.let { share(it) }
+                R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
                 R.id.action_link_settings -> openLinkSettings()
                 else -> return@setOnMenuItemClickListener false
             }
@@ -191,10 +207,10 @@ class MainActivity : Activity() {
                 // Leave iframes (e.g. login captchas) alone; only police top-level navigations.
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
-                return when (InstaUrls.classify(url)) {
-                    InstaUrls.Action.LOAD_IN_APP -> false
-                    InstaUrls.Action.BLOCK -> true // store / app-open redirects: swallow silently
-                    InstaUrls.Action.OPEN_EXTERNALLY -> {
+                return when (Sites.classify(url)) {
+                    Sites.Action.LOAD_IN_APP -> false
+                    Sites.Action.BLOCK -> true // store / app-open redirects: swallow silently
+                    Sites.Action.OPEN_EXTERNALLY -> {
                         if (request.hasGesture() || request.isRedirect) openExternal(url)
                         true
                     }
@@ -207,6 +223,9 @@ class MainActivity : Activity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 progress.visibility = View.GONE
+                if (url.startsWith("http")) {
+                    toolbar.title = Sites.siteFor(Sites.unembed(url))?.name ?: getString(R.string.app_name)
+                }
             }
         }
 
@@ -216,7 +235,9 @@ class MainActivity : Activity() {
             }
 
             override fun onReceivedTitle(view: WebView, title: String?) {
-                toolbar.subtitle = title?.takeIf { it.isNotBlank() && !it.startsWith("http") }
+                toolbar.subtitle = title?.takeIf {
+                    view.url?.startsWith("http") == true && it.isNotBlank() && !it.startsWith("http")
+                }
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -300,7 +321,7 @@ class MainActivity : Activity() {
 
     /**
      * On Android 12+ unverified domains are off by default, so links would keep opening in the browser.
-     * Tell the user once how to switch them on.
+     * If any supported host is still off, tell the user (until dismissed) how to switch them on.
      */
     private fun maybeShowLinkSetupHint() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
@@ -312,10 +333,8 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             null
         } ?: return
-        val enabled = state.hostToStateMap.any { (host, s) ->
-            host.endsWith("instagram.com") && s != DomainVerificationUserState.DOMAIN_STATE_NONE
-        }
-        if (enabled) return
+        val allEnabled = state.hostToStateMap.all { (_, s) -> s != DomainVerificationUserState.DOMAIN_STATE_NONE }
+        if (allEnabled) return
 
         AlertDialog.Builder(this)
             .setTitle(R.string.link_hint_title)
