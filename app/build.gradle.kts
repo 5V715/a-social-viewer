@@ -43,5 +43,7 @@ kotlin {
 }
 
 dependencies {
+    // Document-start scripts for the feed check (the only runtime dependency).
+    implementation("androidx.webkit:webkit:1.12.1")
     testImplementation("junit:junit:4.13.2")
 }

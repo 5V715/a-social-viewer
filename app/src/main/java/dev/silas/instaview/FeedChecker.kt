@@ -8,6 +8,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 /**
  * Checks followed profiles for new posts by loading each public profile page in a (hidden) WebView,
@@ -31,6 +33,11 @@ class FeedChecker(
     private var current: Follow? = null
     private var polls = 0
     private var lastLinks: List<Post>? = null
+    private val captureScript by lazy {
+        webView.context.assets.open("capture.js").bufferedReader().use { it.readText() }
+    }
+    /** True if capture.js runs before the page's own scripts (androidx.webkit DOCUMENT_START_SCRIPT). */
+    private var documentStartCapture = false
     private val extractScript by lazy {
         webView.context.assets.open("extract.js").bufferedReader().use { it.readText() }
     }
@@ -58,6 +65,11 @@ class FeedChecker(
             userAgentString = cleanUserAgent(userAgentString)
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            // Reads the JSON the profile page loads itself (posts with exact dates and captions).
+            WebViewCompat.addDocumentStartJavaScript(webView, captureScript, setOf("*"))
+            documentStartCapture = true
+        }
         webView.webViewClient = object : WebViewClient() {
             // Never leave the site or open anything: app/store redirects and outside links are ignored.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
@@ -67,7 +79,11 @@ class FeedChecker(
                 if (Privacy.shouldBlock(request.url.toString())) blockedResponse() else null
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (url.startsWith("http")) view.evaluateJavascript(privacyScript, null)
+                if (!url.startsWith("http")) return
+                view.evaluateJavascript(privacyScript, null)
+                // Without document-start scripts, capture late: misses early requests, still reads
+                // embedded JSON and anything the page fetches afterwards (guarded against double runs).
+                if (!documentStartCapture) view.evaluateJavascript(captureScript, null)
             }
         }
     }
@@ -118,7 +134,7 @@ class FeedChecker(
         val site = f.siteOrNull ?: return finish(f, emptyList())
         webView.evaluateJavascript(FeedExtract.script(extractScript, site.postPattern!!)) { result ->
             if (current != f) return@evaluateJavascript // cancelled meanwhile
-            val links = FeedExtract.parse(result, site)
+            val links = FeedExtract.parse(result, site, handle = f.handle)
             val stable = links.isNotEmpty() && links == lastLinks
             if (stable || ++polls >= MAX_POLLS) {
                 finish(f, links)

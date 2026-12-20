@@ -63,6 +63,37 @@ class FeedsTest {
     }
 
     @Test
+    fun `captured JSON details win and captured-only posts get links`() {
+        val sep = "\\u001f"
+        val json = "[" + listOf(
+            // From the rendered grid: link + small thumbnail, no date or text.
+            "https://www.instagram.com/pascalweick/p/C1abcDE/${sep}https://cdn/small.jpg${sep}${sep}",
+            // From the page's own JSON: same post with better data, plus one not rendered yet.
+            "C${sep}C1abcDE${sep}1766138400${sep}https://cdn/big.jpg${sep}Gipfel erreicht",
+            "C${sep}C9xyzAB${sep}1766052000${sep}https://cdn/c9.jpg${sep}",
+        ).joinToString(",") { "\"$it\"" } + "]"
+        val posts = FeedExtract.parse(json, site("Instagram"), now = NOW, handle = "pascalweick")
+        assertEquals(
+            listOf(
+                Post("C1abcDE", "https://www.instagram.com/pascalweick/p/C1abcDE/", "https://cdn/big.jpg", 1766138400000L, "Gipfel erreicht"),
+                Post("C9xyzAB", "https://www.instagram.com/p/C9xyzAB/", "https://cdn/c9.jpg", 1766052000000L, null),
+            ),
+            posts,
+        )
+        // Without a handle (or a site without post links) captured-only posts are dropped.
+        assertEquals(listOf("C1abcDE"), FeedExtract.parse(json, site("Instagram"), now = NOW).map { it.id })
+    }
+
+    @Test
+    fun `captured-only tiktok posts link to the account`() {
+        val sep = "\\u001f"
+        val json = "[\"C${sep}7450000000000000001${sep}1766100000${sep}${sep}Berlin\"]"
+        val p = FeedExtract.parse(json, site("TikTok"), now = NOW, handle = "@user").single()
+        assertEquals("https://www.tiktok.com/@user/video/7450000000000000001", p.url)
+        assertEquals("Berlin", p.text)
+    }
+
+    @Test
     fun `json unescape`() {
         assertEquals("a\"b\\c/d\ne\u001f", FeedExtract.unescape("""a\"b\\c\/d\ne\u001f"""))
         assertEquals("plain", FeedExtract.unescape("plain"))

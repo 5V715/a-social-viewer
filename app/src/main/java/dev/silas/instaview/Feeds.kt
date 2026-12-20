@@ -22,32 +22,53 @@ object FeedExtract {
     private const val SEP = '\u001f'
 
     /**
-     * JS that calls assets/extract.js (passed in as [extractJs]) with this site's post pattern.
-     * Result: JSON array of "url␟thumbnail␟time␟text" strings (␟ = U+001F), in page order.
+     * JS that calls assets/extract.js (passed in as [extractJs]) with this site's post pattern and adds
+     * what assets/capture.js collected from the page's own JSON. Result: JSON array of strings, either
+     * "url␟thumbnail␟time␟text" (from links, page order) or "C␟id␟time␟thumbnail␟text" (captured).
      */
     fun script(extractJs: String, pattern: String): String =
-        "$extractJs\n;window.__ivExtract(${jsString(pattern)})"
+        "$extractJs\n;window.__ivExtract(${jsString(pattern)})" +
+            ".concat((window.__ivCaptured || []).map(function (s) { return 'C\u001f' + s; }))"
 
-    /** Parses evaluateJavascript's result into posts of [site]. Also accepts plain URL strings. */
-    fun parse(result: String?, site: Site, now: Long = System.currentTimeMillis()): List<Post> {
+    /**
+     * Parses evaluateJavascript's result into posts of [site] (account [handle], used to link posts
+     * known only from captured JSON). Captured details win over what the rendered links show, since
+     * they come straight from the site's data. Also accepts plain URL strings.
+     */
+    fun parse(result: String?, site: Site, now: Long = System.currentTimeMillis(), handle: String? = null): List<Post> {
         val pattern = site.postPattern?.let(::Regex) ?: return emptyList()
         if (result.isNullOrBlank() || !result.trimStart().startsWith("[")) return emptyList()
-        return Regex(""""((?:[^"\\]|\\.)*)"""").findAll(result)
-            .map { unescape(it.groupValues[1]).split(SEP) }
-            .mapNotNull { f ->
-                val url = f[0]
-                if (!belongsTo(url, site)) return@mapNotNull null
-                val id = pattern.find(url)?.groupValues?.get(1) ?: return@mapNotNull null
-                Post(
-                    id = id,
-                    url = url,
-                    thumb = f.getOrNull(1)?.takeIf { it.startsWith("https://") },
-                    time = PostTime.fromId(site, id, now) ?: f.getOrNull(2)?.let { PostTime.parse(it, now) },
-                    text = f.getOrNull(3)?.takeIf { it.isNotBlank() },
-                )
-            }
-            .distinctBy { it.id }
-            .toList()
+        val entries = Regex(""""((?:[^"\\]|\\.)*)"""").findAll(result).map { unescape(it.groupValues[1]).split(SEP) }.toList()
+
+        val captured = entries.filter { it.size >= 2 && it[0] == "C" && it[1].isNotEmpty() }.map { f ->
+            val id = f[1]
+            Post(
+                id = id,
+                url = "",
+                thumb = f.getOrNull(3)?.takeIf { it.startsWith("https://") },
+                time = PostTime.fromId(site, id, now) ?: f.getOrNull(2)?.let { PostTime.parse(it, now) },
+                text = f.getOrNull(4)?.takeIf { it.isNotBlank() },
+            )
+        }.associateBy { it.id }
+
+        val fromLinks = entries.filter { it[0] != "C" }.mapNotNull { f ->
+            val url = f[0]
+            if (!belongsTo(url, site)) return@mapNotNull null
+            val id = pattern.find(url)?.groupValues?.get(1) ?: return@mapNotNull null
+            val c = captured[id]
+            Post(
+                id = id,
+                url = url,
+                thumb = c?.thumb ?: f.getOrNull(1)?.takeIf { it.startsWith("https://") },
+                time = c?.time ?: PostTime.fromId(site, id, now) ?: f.getOrNull(2)?.let { PostTime.parse(it, now) },
+                text = c?.text ?: f.getOrNull(3)?.takeIf { it.isNotBlank() },
+            )
+        }.distinctBy { it.id }
+
+        val linkIds = fromLinks.mapTo(mutableSetOf()) { it.id }
+        val onlyCaptured = if (handle == null || site.postUrl == null) emptyList() else
+            captured.values.filter { it.id !in linkIds }.map { it.copy(url = site.postUrl.invoke(handle, it.id)) }
+        return fromLinks + onlyCaptured
     }
 
     /** Decodes a JSON string literal body (without the quotes). */
