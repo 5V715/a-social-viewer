@@ -17,7 +17,10 @@
     '\\b(open|use|get|continue|watch|view|see|switch to|try)\\b[^.\\n]{0,40}\\b(app|instagram|tiktok|reddit|threads|pinterest|facebook|x)\\b',
     'download( the)? app', 'install( the)? app', 'get the app', '\\bin(stall)? app\\b', 'app store', 'google play',
     'log ?in', 'sign ?up', 'sign in', 'create (an |new )?account', 'join (now|today|reddit|tiktok|pinterest)',
-    'not now', 'see more (posts|videos|photos)', 'never miss', 'cookies?', 'premium', 'upgrade', 'free trial',
+    'not now', 'see more (posts|videos|photos|from)', '\\bmore from\\b', 'never miss', 'cookies?', 'premium', 'upgrade',
+    'free trial', 'continue watching', 'keep watching', 'watch (more|the full|this)', 'to (see|view|watch) (more|the full|all)',
+    'get the full experience', 'see (photos|videos|posts) from', 'mehr von', 'weiter ansehen', 'weiterschauen',
+    'melde dich an', 'um (mehr|alle|weitere)',
     'app (öffnen|herunterladen|installieren|laden|nutzen)', '(in der|zur) app', 'anmelden', 'registrieren',
     'konto erstellen', 'jetzt nicht', 'mehr (beiträge|videos)'
   ].join('|'), 'i');
@@ -70,6 +73,20 @@
     return parts.length === 4 && parseFloat(parts[3]) < 1;
   }
 
+  /**
+   * Overlays positioned inside a player or post (position:absolute) rather than over the page:
+   * hidden only when they carry nag wording, cover a sizeable area and hold no video themselves.
+   */
+  function judgeAbsolute(el, cs) {
+    if (el.hasAttribute(HIDE) || cs.display === 'none' || el.querySelector('video')) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width * r.height < innerWidth * innerHeight * 0.15) return false;
+    var text = (el.innerText || '').trim();
+    if (!text || text.length > 300 || !NAG.test(text)) return false;
+    hide(el);
+    return true;
+  }
+
   /** Decide for one floating element; returns true if hidden. */
   function judge(el) {
     if (el.hasAttribute(HIDE)) return true;
@@ -100,8 +117,9 @@
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
       if (el.hasAttribute(HIDE)) continue;
-      var pos = getComputedStyle(el).position;
-      if (pos === 'fixed' || pos === 'sticky') candidates.add(el);
+      var cs = getComputedStyle(el);
+      if (cs.position === 'fixed' || cs.position === 'sticky') candidates.add(el);
+      else if (cs.position === 'absolute') judgeAbsolute(el, cs);
     }
     candidates.forEach(judge);
     // Only undo scroll locks once we removed something: some feeds lock body scroll on purpose.
@@ -118,13 +136,15 @@
         el.style.removeProperty('top');
       }
     });
-    var probe = document.elementsFromPoint(innerWidth / 2, innerHeight / 2) || [];
-    probe.forEach(function (el) {
-      for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
-        var f = getComputedStyle(n).filter;
-        if (f && f.indexOf('blur') !== -1) n.style.setProperty('filter', 'none', 'important');
+    // Content blurred behind a removed wall: anything large enough to be page content, not a backdrop image.
+    var all = document.body.getElementsByTagName('*');
+    for (var i = 0; i < all.length; i++) {
+      var n = all[i], f = getComputedStyle(n).filter;
+      if (!f || f.indexOf('blur') === -1 || n.hasAttribute(HIDE)) continue;
+      if ((n.innerText || '').trim().length > 0 || n.querySelector('a,article,img')) {
+        n.style.setProperty('filter', 'none', 'important');
       }
-    });
+    }
   }
 
   // Pages open popups and redirect via JS too; neuter the most common ones.
@@ -141,6 +161,34 @@
   }
 
   window.__iv.sweep = sweep;
+
+  /**
+   * Debug report for "Report overlay": every floating or large positioned element with its
+   * decision, so missed overlays can be fixed. Text is truncated; no form values are included.
+   */
+  window.__iv.report = function () {
+    var out = [], all = document.body ? document.body.getElementsByTagName('*') : [];
+    for (var i = 0; i < all.length && out.length < 40; i++) {
+      var el = all[i], cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      var big = r.width >= innerWidth * 0.6 && r.height >= innerHeight * 0.3;
+      var floating = isFloating(el, cs);
+      var positioned = (cs.position === 'absolute' && big && parseInt(cs.zIndex || '0', 10) > 0);
+      if (!floating && !positioned) continue;
+      var text = (el.innerText || '').trim().replace(/\s+/g, ' ');
+      out.push({
+        tag: el.tagName.toLowerCase(), id: el.id || undefined,
+        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 120) || undefined,
+        role: el.getAttribute('role') || undefined, ariaModal: el.getAttribute('aria-modal') || undefined,
+        pos: cs.position, z: cs.zIndex, display: cs.display,
+        rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
+        bg: cs.backgroundColor, hidden: el.hasAttribute(HIDE), video: !!el.querySelector('video'),
+        textLen: text.length, text: text.slice(0, 160),
+        html: el.outerHTML.replace(/\s+/g, ' ').slice(0, 300)
+      });
+    }
+    return JSON.stringify({ url: location.href.split('?')[0], vw: innerWidth, vh: innerHeight,
+      hiddenCount: window.__iv.hidden, bodyOverflow: getComputedStyle(document.body).overflowY, elements: out }, null, 1);
+  };
   schedule();
   document.addEventListener('DOMContentLoaded', schedule);
   window.addEventListener('load', schedule);

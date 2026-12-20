@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.Toast
 import android.widget.Toolbar
+import org.json.JSONObject
 
 class MainActivity : Activity() {
 
@@ -35,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var fullscreenContainer: FrameLayout
 
     private var embedMode = false
+    /** True while the local start page is shown, so it can be redrawn with the current follow list. */
+    private var onStartPage = false
     private var filterOverlays = true
     private var desktopMode = false
     private lateinit var mobileUserAgent: String
@@ -94,6 +97,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        if (onStartPage) showStartPage(inPlace = true) // follows may have changed on the Following screen
     }
 
     override fun onDestroy() {
@@ -136,7 +140,7 @@ class MainActivity : Activity() {
     }
 
     /** Local launcher page with one link per supported site. */
-    private fun showStartPage() {
+    private fun showStartPage(inPlace: Boolean = false) {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val (bg, fg) = if (dark) "#000" to "#eee" else "#fff" to "#111"
         fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
@@ -152,7 +156,13 @@ class MainActivity : Activity() {
             p,small{opacity:.7}h3{margin:24px 0 4px;font-size:14px;opacity:.7}</style><p>${getString(R.string.start_hint)}</p>$links"""
         toolbar.title = getString(R.string.app_name)
         updateFollowItem(null)
-        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        onStartPage = true
+        if (inPlace) {
+            // Rewrite the current document instead of loading again: no duplicate back-history entry.
+            webView.evaluateJavascript("document.open();document.write(${JSONObject.quote(html)});document.close();", null)
+        } else {
+            webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        }
     }
 
     /** The canonical (non-embed) page currently shown, for sharing / opening elsewhere. */
@@ -200,6 +210,7 @@ class MainActivity : Activity() {
                 R.id.action_share -> currentPageUrl()?.let { share(it) }
                 R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
                 R.id.action_link_settings -> openLinkSettings()
+                R.id.action_report -> reportOverlay()
                 else -> return@setOnMenuItemClickListener false
             }
             true
@@ -253,6 +264,7 @@ class MainActivity : Activity() {
                 if (Privacy.shouldBlock(request.url.toString())) blockedResponse() else null
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                onStartPage = !url.startsWith("http") // also true when going back to the start page
                 progress.visibility = View.VISIBLE
             }
 
@@ -335,6 +347,27 @@ class MainActivity : Activity() {
             }
             useWideViewPort = desktopMode
             loadWithOverviewMode = desktopMode
+        }
+    }
+
+    /** Debug: collects the page's floating elements (see cleanup.js) and opens the share sheet. */
+    private fun reportOverlay() {
+        if (webView.url?.startsWith("http") != true) return
+        if (!filterOverlays) webView.evaluateJavascript(cleanupScript, null) // report needs the script loaded
+        webView.evaluateJavascript("window.__iv && window.__iv.report ? window.__iv.report() : null") { result ->
+            // evaluateJavascript returns the string JSON-encoded; decode one level.
+            val report = runCatching { org.json.JSONTokener(result).nextValue() as? String }.getOrNull()
+            if (report == null) {
+                toast(R.string.report_failed)
+                return@evaluateJavascript
+            }
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "InstaView overlay report")
+                .putExtra(Intent.EXTRA_TEXT, report)
+            startActivity(
+                Intent.createChooser(send, getString(R.string.action_report))
+                    .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java))),
+            )
         }
     }
 

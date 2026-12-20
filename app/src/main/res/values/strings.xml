@@ -41,6 +41,8 @@
     <string name="status_ok">No new posts · %1$s</string>
     <string name="status_nothing">No posts visible logged out · %1$s</string>
     <string name="status_unsupported">New-post check not available for this site</string>
+    <string name="action_report">Report overlay…</string>
+    <string name="report_failed">Could not read the page</string>
     <string name="open_with">Open with</string>
     <string name="no_instagram_link">No supported link found in shared text</string>
     <string name="no_app_for_link">No app can open this link</string>
