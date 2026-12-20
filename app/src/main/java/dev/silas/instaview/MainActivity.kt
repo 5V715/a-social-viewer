@@ -217,9 +217,7 @@ class MainActivity : Activity() {
             setSupportMultipleWindows(false)
         }
         // Sites detect the WebView marker ("; wv") and push harder towards their apps.
-        mobileUserAgent = webView.settings.userAgentString
-            .replace("; wv", "")
-            .replace(Regex("""Version/\d+(\.\d+)* """), "")
+        mobileUserAgent = cleanUserAgent(webView.settings.userAgentString)
         applyUserAgent()
 
         webView.webViewClient = object : WebViewClient() {

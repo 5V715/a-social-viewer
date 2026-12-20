@@ -24,6 +24,11 @@ data class Site(
     val profileUrl: (handle: String) -> String = { "$home$it" },
     /** Stories page for a handle; null where the site has no story pages. */
     val storyUrl: ((handle: String) -> String)? = null,
+    /**
+     * Regex over absolute link URLs on a profile page that identifies a post; group 1 is the post id.
+     * Null if new-post checks aren't supported for this site.
+     */
+    val postPattern: String? = null,
 )
 
 /** Single-segment profile paths like /natgeo/, minus the site's own top-level pages. */
@@ -53,6 +58,7 @@ object Sites {
                     "developer", "privacy", "terms", "challenge", "emails", "session", "web", "api", "graphql", "static"),
             ),
             storyUrl = { "https://www.instagram.com/stories/$it/" },
+            postPattern = """/(?:p|reel)/([A-Za-z0-9_-]{5,})""",
         ),
         Site(
             name = "TikTok",
@@ -64,6 +70,7 @@ object Sites {
                 Regex("^/@[^/]+/(?:video|photo)/(\\d+)").find(path)?.let { "https://www.tiktok.com/embed/v2/${it.groupValues[1]}" }
             },
             profile = { path -> Regex("^/(@[A-Za-z0-9._]+)/?$").find(path)?.groupValues?.get(1) },
+            postPattern = """/@[^/]+/(?:video|photo)/(\d+)""",
         ),
         Site(
             name = "X",
@@ -82,6 +89,7 @@ object Sites {
                 setOf("home", "explore", "notifications", "messages", "i", "search", "settings", "compose", "login",
                     "logout", "signup", "tos", "privacy", "jobs", "premium", "communities", "lists", "bookmarks"),
             ),
+            postPattern = """/[A-Za-z0-9_]{1,15}/status/(\d+)""",
         ),
         Site(
             name = "Threads",
@@ -95,6 +103,7 @@ object Sites {
                 }
             },
             profile = { path -> Regex("^/(@[A-Za-z0-9._]+)/?$").find(path)?.groupValues?.get(1) },
+            postPattern = """/@[^/]+/post/([A-Za-z0-9_-]+)""",
         ),
         Site(
             name = "Reddit",
@@ -108,6 +117,7 @@ object Sites {
                 }
             },
             profileUrl = { "https://www.reddit.com/$it/" },
+            postPattern = """/comments/([a-z0-9]+)""",
         ),
         Site(
             name = "Facebook",
@@ -133,6 +143,7 @@ object Sites {
                 setOf("pin", "search", "ideas", "today", "explore", "login", "signup", "settings", "business",
                     "news_hub", "videos", "shopping", "categories", "topics", "about", "_"),
             ),
+            postPattern = """/pin/(\d+)""",
         ),
     )
 

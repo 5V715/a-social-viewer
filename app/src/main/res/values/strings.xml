@@ -28,6 +28,13 @@
     <string name="export_done">Exported %1$d accounts</string>
     <string name="import_done">Imported %1$d new accounts</string>
     <string name="file_error">Could not read/write file: %1$s</string>
+    <string name="action_check">Check for new posts</string>
+    <string name="checking_progress">Checking %1$d/%2$d…</string>
+    <string name="checking_now">Checking…</string>
+    <string name="status_new">● %1$d new · %2$s</string>
+    <string name="status_ok">No new posts · %1$s</string>
+    <string name="status_nothing">No posts visible logged out · %1$s</string>
+    <string name="status_unsupported">New-post check not available for this site</string>
     <string name="open_with">Open with</string>
     <string name="no_instagram_link">No supported link found in shared text</string>
     <string name="no_app_for_link">No app can open this link</string>
