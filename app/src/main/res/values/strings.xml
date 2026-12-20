@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">InstaView</string>
+
+    <string name="action_reload">Reload</string>
+    <string name="action_home">Instagram home</string>
+    <string name="action_embed">Embed view (no login wall)</string>
+    <string name="action_share">Share link</string>
+    <string name="action_browser">Open in browser…</string>
+    <string name="action_link_settings">Link settings</string>
+
+    <string name="open_with">Open with</string>
+    <string name="no_instagram_link">No Instagram link found in shared text</string>
+    <string name="no_app_for_link">No app can open this link</string>
+
+    <string name="link_hint_title">Open Instagram links here?</string>
+    <string name="link_hint_message">Android only lets the official Instagram app claim instagram.com automatically. To have links open in InstaView, go to "Open by default", tap "Add link" and enable all instagram.com entries.</string>
+    <string name="link_hint_open">Open settings</string>
+    <string name="link_hint_later">Later</string>
+    <string name="link_hint_never">Don\'t ask again</string>
+</resources>
