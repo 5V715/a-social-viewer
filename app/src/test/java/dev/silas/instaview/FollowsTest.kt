@@ -44,6 +44,45 @@ class FollowsTest {
     }
 
     @Test
+    fun `adds accounts from typed usernames`() {
+        fun add(site: String, input: String) = Sites.followFromInput(Sites.byName(site)!!, input)
+        assertEquals(Follow("Instagram", "natgeo"), add("Instagram", "natgeo"))
+        assertEquals(Follow("Instagram", "natgeo"), add("Instagram", "  @natgeo "))
+        assertEquals(Follow("TikTok", "@khaby.lame"), add("TikTok", "khaby.lame"))
+        assertEquals(Follow("TikTok", "@khaby.lame"), add("TikTok", "@khaby.lame"))
+        assertEquals(Follow("Threads", "@zuck"), add("Threads", "zuck"))
+        assertEquals(Follow("X", "nasa"), add("X", "@nasa"))
+        assertEquals(Follow("Reddit", "r/kotlin"), add("Reddit", "r/kotlin"))
+        assertEquals(Follow("Reddit", "r/kotlin"), add("Reddit", "/r/kotlin/"))
+        assertEquals(Follow("Reddit", "u/spez"), add("Reddit", "spez"))
+        assertEquals(Follow("Reddit", "u/spez"), add("Reddit", "user/spez"))
+        assertEquals(Follow("Pinterest", "nasa"), add("Pinterest", "nasa"))
+        assertEquals(Follow("Facebook", "nasaearth"), add("Facebook", "nasaearth"))
+    }
+
+    @Test
+    fun `pasted profile links win over the selected network`() {
+        assertEquals(
+            Follow("TikTok", "@user1"),
+            Sites.followFromInput(Sites.byName("Instagram")!!, "https://www.tiktok.com/@user1?lang=de"),
+        )
+        assertNull(Sites.followFromInput(Sites.byName("Instagram")!!, "https://www.instagram.com/p/ABC/"))
+    }
+
+    @Test
+    fun `rejects invalid usernames`() {
+        fun add(site: String, input: String) = Sites.followFromInput(Sites.byName(site)!!, input)
+        assertNull(add("Instagram", ""))
+        assertNull(add("Instagram", "   "))
+        assertNull(add("Instagram", "jane doe"))
+        assertNull(add("Instagram", "explore"))      // reserved page, not a profile
+        assertNull(add("Instagram", "a/b"))
+        assertNull(add("X", "waytoolongusername123"))  // X handles are max 15 chars
+        assertNull(add("X", "home"))
+        assertNull(add("TikTok", "bad name"))
+    }
+
+    @Test
     fun `codec round trip and lenient decode`() {
         val list = listOf(Follow("Instagram", "natgeo"), Follow("TikTok", "@a.b"), Follow("Reddit", "r/kotlin"))
         assertEquals(list, FollowCodec.decode(FollowCodec.encode(list)))

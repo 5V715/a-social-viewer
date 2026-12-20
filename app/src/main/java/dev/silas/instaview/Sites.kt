@@ -170,6 +170,28 @@ object Sites {
 
     fun byName(name: String): Site? = ALL.firstOrNull { it.name == name }
 
+    /**
+     * Turns what the user typed for [site] into a follow: a username ("natgeo", "@natgeo"),
+     * a Reddit "r/name" / "u/name", or a pasted profile link (whose own site then wins).
+     * Validated through the same profile rules as browsing, so reserved names like "explore" fail.
+     */
+    fun followFromInput(site: Site, input: String): Follow? {
+        val text = input.trim()
+        if (text.isEmpty()) return null
+        if (text.startsWith("http://") || text.startsWith("https://")) return profileOf(text)
+        val bare = text.trimStart('@', '/').trimEnd('/')
+        if (bare.isEmpty() || bare.any { it.isWhitespace() }) return null
+        val candidate = when (site.name) {
+            "TikTok", "Threads" -> "@$bare"
+            "Reddit" -> Regex("^(r|u|user)/(.+)$").find(bare)
+                ?.let { (if (it.groupValues[1] == "r") "r/" else "u/") + it.groupValues[2] }
+                ?: "u/$bare"
+            else -> bare
+        }
+        val follow = Follow(site.name, candidate)
+        return follow.takeIf { profileOf(site.profileUrl(candidate)) == it }
+    }
+
     /** The followable account behind a profile URL, or null if the page isn't a profile. */
     fun profileOf(url: String): Follow? {
         val site = siteFor(url) ?: return null
