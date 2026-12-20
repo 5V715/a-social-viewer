@@ -72,7 +72,7 @@ class IgStoreTest {
     }
 
     @Test
-    fun `unfollow removes account and its posts; feed only shows followed`() {
+    fun `unfollow removes account and its posts, feed only shows followed`() {
         val s = IgStore(file())
         s.follow("pascalweick"); s.follow("natgeo")
         s.applyProfile("pascalweick", profile("DAbcdefghij" to 2000L), "profile JSON", "d")
@@ -94,7 +94,7 @@ class IgStoreTest {
     }
 
     @Test
-    fun `imports old exports, plain lists and links; export is readable by old versions`() {
+    fun `imports old exports, plain lists and links, export is readable by old versions`() {
         val s = IgStore(file())
         val old = """[{"site":"Instagram","handle":"natgeo"},{"site":"TikTok","handle":"@x"},{"site":"Instagram","handle":"pascalweick"}]"""
         assertEquals(2, s.import(old))
