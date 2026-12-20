@@ -50,10 +50,25 @@
     window.__iv.hidden++;
   }
 
+  // Links to single posts on any supported site (Instagram, TikTok, X, Threads, Reddit, Pinterest).
+  var POST_LINK = /\/(?:p|reel|tv)\/[\w-]{5,}|\/(?:video|photo)\/\d+|\/status\/\d+|\/post\/[\w-]+|\/comments\/[a-z0-9]+|\/pin\/\d+/;
+
+  function postLinks(el) {
+    var n = 0, links = el.querySelectorAll('a[href]');
+    for (var i = 0; i < links.length; i++) if (POST_LINK.test(links[i].pathname)) n++;
+    return n;
+  }
+
+  /** Floating elements: video, lots of text, or a whole grid of posts is content. */
   function isContent(el) {
     if (el.querySelector('video')) return true;
     var text = (el.innerText || '').trim();
-    return text.length > 600;
+    return text.length > 600 || postLinks(el) >= 6;
+  }
+
+  /** In-page elements are content as soon as they hold any post link or a few images. */
+  function isInPageContent(el) {
+    return !!el.querySelector('video') || postLinks(el) > 0 || el.querySelectorAll('img').length >= 2;
   }
 
   function coversViewport(r) {
@@ -78,7 +93,7 @@
    * hidden only when they carry nag wording, cover a sizeable area and hold no video themselves.
    */
   function judgeAbsolute(el, cs) {
-    if (el.hasAttribute(HIDE) || cs.display === 'none' || el.querySelector('video')) return false;
+    if (el.hasAttribute(HIDE) || cs.display === 'none' || isInPageContent(el)) return false;
     var r = el.getBoundingClientRect();
     if (r.width * r.height < innerWidth * innerHeight * 0.15) return false;
     var text = (el.innerText || '').trim();
@@ -146,6 +161,30 @@
       }
     }
   }
+
+  /*
+   * Logged out, sites intercept taps on posts to show a login prompt (which this filter hides, so the
+   * tap seems to do nothing), or lay an invisible layer over the grid. Go straight to the post instead:
+   * runs in the capture phase on window, before any page handler.
+   */
+  window.addEventListener('click', function (e) {
+    if (!e.isTrusted) return; // only real taps; page-generated clicks are left alone
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || !POST_LINK.test(a.pathname)) {
+      // Something on top swallowed the tap: look for a post link underneath.
+      a = null;
+      var stack = document.elementsFromPoint(e.clientX, e.clientY) || [];
+      for (var i = 0; i < stack.length && !a; i++) {
+        var c = stack[i].closest ? stack[i].closest('a[href]') : null;
+        if (c && POST_LINK.test(c.pathname)) a = c;
+      }
+    }
+    if (!a || a.hostname !== location.hostname) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    location.assign(a.href);
+  }, true);
 
   // Pages open popups and redirect via JS too; neuter the most common ones.
   var origOpen = window.open;
