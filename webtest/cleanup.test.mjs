@@ -64,6 +64,36 @@ const cases = {
     },
     hidden: ['#modal'], visible: ['#content'],
   },
+  'instagram reel: absolute "continue watching" overlay inside fixed player': {
+    html: `<div id="player" style="position:fixed;inset:0;background:#000">
+        <video id="v" style="width:100%;height:100%"></video>
+        <div id="caption" style="position:absolute;left:0;right:0;bottom:60px;height:200px;color:#fff">natgeo · Original audio</div>
+        <div id="cw" style="position:absolute;inset:0;background:rgba(0,0,0,.5);color:#fff">
+          Continue watching on Instagram <button>Log in</button></div></div>`,
+    hidden: ['#cw'], visible: ['#player', '#v', '#caption'],
+  },
+  'instagram post: "see more from" dialog with avatar, no login words': {
+    html: `<main id="m">${FEED}</main>
+      <div id="sheet" role="dialog" style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#fff">
+        <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""> See more from natgeo</div>`,
+    hidden: ['#sheet'], visible: ['#m'],
+  },
+  'german absolute promo over post grid, blur removed': {
+    html: `<style>body{overflow:hidden}</style>
+      <section style="position:relative">
+        <div id="grid" style="filter:blur(8px)"><a href="/p/X/">post</a>${FEED}</div>
+        <div id="promo" style="position:absolute;top:0;left:0;right:0;height:600px">Mehr von natgeo ansehen – melde dich an</div>
+      </section>`,
+    hidden: ['#promo'], visible: ['#grid'],
+    check: async (p) => {
+      assert.equal(await p.$eval('#grid', (e) => getComputedStyle(e).filter), 'none', 'blur removed');
+    },
+  },
+  'small absolute content labels stay': {
+    html: `<article style="position:relative;height:400px"><img src="" style="width:100%;height:100%">
+        <span id="tag" style="position:absolute;bottom:8px;left:8px">Log in to like · 2 days ago</span></article>${FEED}`,
+    hidden: [], visible: ['#tag'],
+  },
   'report lists floating elements with decisions': {
     html: `<main>${FEED}</main><div id="modal" role="dialog" style="position:fixed;inset:30% 10%;background:#fff">Log in</div>
       <nav id="nav" style="position:fixed;top:0;height:40px;width:100%">Home</nav>`,
