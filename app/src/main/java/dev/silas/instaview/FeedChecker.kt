@@ -3,7 +3,9 @@ package dev.silas.instaview
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
@@ -29,6 +31,9 @@ class FeedChecker(
     private var current: Follow? = null
     private var polls = 0
     private var lastLinks: List<Post>? = null
+    private val privacyScript by lazy {
+        webView.context.assets.open("privacy.js").bufferedReader().use { it.readText() }
+    }
 
     val isRunning get() = current != null || queue.isNotEmpty()
 
@@ -45,13 +50,22 @@ class FeedChecker(
             javaScriptEnabled = true
             domStorageEnabled = true
             blockNetworkImage = true // only links are needed; saves data
+            setGeolocationEnabled(false)
             mediaPlaybackRequiresUserGesture = true
             userAgentString = cleanUserAgent(userAgentString)
         }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
         webView.webViewClient = object : WebViewClient() {
             // Never leave the site or open anything: app/store redirects and outside links are ignored.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.isForMainFrame && Sites.classify(request.url.toString()) != Sites.Action.LOAD_IN_APP
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (Privacy.shouldBlock(request.url.toString())) blockedResponse() else null
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (url.startsWith("http")) view.evaluateJavascript(privacyScript, null)
+            }
         }
     }
 
@@ -91,7 +105,7 @@ class FeedChecker(
         polls = 0
         lastLinks = null
         listener.onCheckProgress(total - queue.size - 1, total, f)
-        webView.loadUrl(f.profileUrl!!)
+        webView.loadUrl(f.profileUrl!!, Privacy.HEADERS)
         handler.postDelayed(::poll, FIRST_POLL_MS)
     }
 
@@ -131,3 +145,8 @@ class FeedChecker(
 /** Drops the WebView markers ("; wv", "Version/4.0") that make sites push their apps harder. */
 fun cleanUserAgent(ua: String): String =
     ua.replace("; wv", "").replace(Regex("""Version/\d+(\.\d+)* """), "")
+
+/** Empty response for blocked tracker requests. */
+fun blockedResponse() = android.webkit.WebResourceResponse(
+    "text/plain", "utf-8", 204, "No Content", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)),
+)

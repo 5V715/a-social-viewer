@@ -33,7 +33,20 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
 - **Following** (⋮ → *Follow @user* on any profile, ⋮ → *Following* for the list): a follow list kept
   only on the device, no account needed. Tap opens the profile, **Stories** opens Instagram stories
   (Instagram shows those only when you're logged in inside InstaView). Export/import as JSON.
-  Followed accounts also appear on the start page. There's deliberately no background feed/scraper.
+  Followed accounts also appear on the start page.
+- **New-post check** (only while the Following screen is open, never in the background): a hidden
+  WebView loads each followed public profile — one at a time, 4 s apart, images off — and compares
+  the post links with what you've already seen. New posts show as "● N new" until you open the
+  profile. Auto-check on open skips accounts checked in the last 30 min; ⟳ forces a check.
+  Works best for Instagram, TikTok, Threads, Reddit and Pinterest; X shows little when logged out,
+  Facebook isn't supported.
+- **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
+  are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/instaview/Privacy.kt));
+  redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;
+  tracking parameters are stripped from every link you tap, share or open elsewhere; third-party
+  cookies, `<a ping>`, `navigator.sendBeacon` and geolocation are off; DNT/GPC headers are sent;
+  WebView metrics and Safe Browsing lookups to Google are disabled. The app itself has no
+  analytics, no crash reporting and talks to no server of its own.
 - Logins persist (cookies), fullscreen video and photo upload work.
 - Links to other sites open in your normal browser.
 
@@ -51,7 +64,7 @@ installed it may still win for its domains — disable or uninstall it.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
-cd webtest && npm ci && npx playwright install chromium && npm test   # overlay filter tests
+cd webtest && npm ci && npx playwright install chromium && npm test   # overlay filter + privacy shim tests
 ```
 
 CI builds debug and release APKs on every push and PR (workflow artifacts). Pushing a `v*` tag

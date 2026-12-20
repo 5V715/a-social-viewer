@@ -19,6 +19,7 @@ import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -39,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var mobileUserAgent: String
     private val follows by lazy { FollowStore(this) }
     private val cleanupScript by lazy { assets.open("cleanup.js").bufferedReader().use { it.readText() } }
+    private val privacyScript by lazy { assets.open("privacy.js").bufferedReader().use { it.readText() } }
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -128,9 +130,9 @@ class MainActivity : Activity() {
     }
 
     private fun load(rawUrl: String) {
-        val clean = Sites.clean(rawUrl)
+        val clean = Privacy.cleanLink(rawUrl)
         val target = if (embedMode) Sites.embedUrl(clean) ?: clean else clean
-        webView.loadUrl(target)
+        webView.loadUrl(target, Privacy.HEADERS)
     }
 
     /** Local launcher page with one link per supported site. */
@@ -208,13 +210,14 @@ class MainActivity : Activity() {
     private fun setUpWebView() {
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
+            setAcceptThirdPartyCookies(webView, false) // no cross-site tracking cookies
         }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = true
             setSupportMultipleWindows(false)
+            setGeolocationEnabled(false)
         }
         // Sites detect the WebView marker ("; wv") and push harder towards their apps.
         mobileUserAgent = cleanUserAgent(webView.settings.userAgentString)
@@ -224,16 +227,18 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 // Leave iframes (e.g. login captchas) alone; only police top-level navigations.
                 if (!request.isForMainFrame) return false
-                val url = request.url.toString()
+                val raw = request.url.toString()
+                // Skip redirect wrappers (l.instagram.com/?u=…) and strip tracking parameters.
+                val url = Privacy.cleanLink(raw)
                 return when (Sites.classify(url)) {
                     Sites.Action.LOAD_IN_APP -> {
                         // Short links (vm.tiktok.com, pin.it, …) only reveal the post after a redirect.
-                        val embed = if (embedMode && request.isRedirect) Sites.embedUrl(Sites.clean(url)) else null
-                        if (embed != null && embed != url) {
-                            view.loadUrl(embed)
-                            true
-                        } else {
-                            false
+                        val embed = if (embedMode && request.isRedirect) Sites.embedUrl(url) else null
+                        when {
+                            embed != null && embed != raw -> { view.loadUrl(embed, Privacy.HEADERS); true }
+                            // Clean taps, not server redirects: a server re-adding a parameter would loop.
+                            url != raw && !request.isRedirect -> { view.loadUrl(url, Privacy.HEADERS); true }
+                            else -> false
                         }
                     }
                     Sites.Action.BLOCK -> true // store / app-open redirects: swallow silently
@@ -243,6 +248,9 @@ class MainActivity : Activity() {
                     }
                 }
             }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (Privacy.shouldBlock(request.url.toString())) blockedResponse() else null
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 progress.visibility = View.VISIBLE
@@ -309,10 +317,11 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Hides app banners, login / sign-up / cookie / promo overlays; see assets/cleanup.js. */
+    /** Anti-tracking shim (always) and the overlay filter (if enabled); see assets/privacy.js, cleanup.js. */
     private fun injectCleanup(view: WebView) {
-        if (!filterOverlays || view.url?.startsWith("http") != true) return
-        view.evaluateJavascript(cleanupScript, null)
+        if (view.url?.startsWith("http") != true) return
+        view.evaluateJavascript(privacyScript, null) // always; guarded against double runs
+        if (filterOverlays) view.evaluateJavascript(cleanupScript, null)
     }
 
     /** Desktop pages don't nag about apps; derived from the real UA so the Chrome version stays current. */
