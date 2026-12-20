@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ig_title">Instagram</string>
+    <string name="ig_tab_feed_new">Feed (%1$d new)</string>
+    <string name="ig_tab_accounts_n">Accounts (%1$d)</string>
+    <string name="ig_refresh">Refresh</string>
+    <string name="ig_login">Log in to Instagram…</string>
+    <string name="ig_logged_in">Logged in to Instagram ✓ (log out)</string>
+    <string name="ig_logout">Log out</string>
+    <string name="ig_logout_confirm">Log out of Instagram inside InstaView? Stories will then open in the viewer site.</string>
+    <string name="ig_diagnostics">Copy diagnostics</string>
+    <string name="ig_empty_no_accounts">You don\'t follow anyone yet.\n\nTap + and enter an Instagram username, or open a profile and choose ⋮ → Follow.</string>
+    <string name="ig_empty_feed">No posts loaded yet.\n\nThey appear while this screen refreshes your accounts. The Accounts tab shows how each one is doing.</string>
+    <string name="ig_banner_logged_out">Not logged in: Instagram shows fewer posts to visitors and no stories. Tap to log in (optional).</string>
+    <string name="ig_banner_refreshing">Refreshing %1$d/%2$d: @%3$s</string>
+    <string name="ig_new_n">%1$d new</string>
+    <string name="ig_seen_ago">seen %1$s</string>
+    <string name="ig_status_refreshing">Refreshing…</string>
+    <string name="ig_status_never">Not loaded yet</string>
+    <string name="ig_status_ok">%1$s · %2$s</string>
+    <string name="ig_status_error">%1$s · %2$s</string>
+    <string name="ig_status_error_kept">%1$s · showing %2$d earlier posts · %3$s</string>
+    <string name="ig_add_title">Follow an Instagram account</string>
+    <string name="ig_add_hint">Username or profile link</string>
+    <string name="ig_open_on_instagram">Open profile</string>
+    <string name="ig_count_posts">%1$d posts</string>
+    <string name="ig_count_followers">%1$d followers</string>
+    <string name="ig_private">private</string>
+    <string name="ig_account_no_posts_hint">No posts yet. If this stays, use ⋮ → Copy diagnostics and send it to the developer.</string>
+    <string name="ig_stories_loading">Loading stories…</string>
+    <string name="ig_stories_none">@%1$s has no current stories.</string>
+    <string name="ig_stories_failed">Couldn\'t load stories: %1$s</string>
+</resources>

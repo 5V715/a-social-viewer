@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/action_refresh" android:icon="@android:drawable/ic_popup_sync" android:showAsAction="ifRoom" android:title="@string/ig_refresh" />
+    <item android:id="@+id/action_diagnostics" android:showAsAction="never" android:title="@string/ig_diagnostics" />
+    <item android:id="@+id/action_unfollow" android:showAsAction="never" android:title="@string/action_unfollow" />
+</menu>

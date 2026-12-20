@@ -96,9 +96,17 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".FollowingActivity"
+            android:name=".ig.IgActivity"
             android:exported="false"
-            android:label="@string/following_title" />
+            android:label="@string/ig_title" />
+        <activity
+            android:name=".ig.IgAccountActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ig.StoryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.InstaView.Story" />
     </application>
 
 </manifest>

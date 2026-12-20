@@ -41,7 +41,7 @@ class MainActivity : Activity() {
     private var filterOverlays = true
     private var desktopMode = false
     private lateinit var mobileUserAgent: String
-    private val follows by lazy { FollowStore(this) }
+    private val igStore by lazy { dev.silas.instaview.ig.IgStore.get(this) }
     private val viewerPrefs by lazy { StoryViewerPrefs(this) }
     private val fillScript by lazy { assets.open("viewerfill.js").bufferedReader().use { it.readText() } }
     private val pageReportScript by lazy { assets.open("pagereport.js").bufferedReader().use { it.readText() } }
@@ -155,8 +155,8 @@ class MainActivity : Activity() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val (bg, fg) = if (dark) "#000" to "#eee" else "#fff" to "#111"
         fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
-        val followed = follows.all().mapNotNull { f ->
-            f.profileUrl?.let { "<a href=\"${esc(it)}\">${esc(f.label)} <small>${f.site}</small></a>" }
+        val followed = igStore.accounts().map { a ->
+            "<a href=\"https://www.instagram.com/${esc(a.username)}/\">@${esc(a.username)} <small>Instagram</small></a>"
         }
         val links = (if (followed.isEmpty()) "" else "<h3>${getString(R.string.following_title)}</h3>" + followed.joinToString("")) +
             "<h3>${getString(R.string.sites)}</h3>" +
@@ -212,12 +212,17 @@ class MainActivity : Activity() {
                     applyUserAgent()
                     webView.reload()
                 }
-                R.id.action_follow -> currentPageUrl()?.let { Sites.profileOf(it) }?.let { f ->
-                    if (follows.contains(f)) follows.remove(f) else follows.add(f)
-                    toast(getString(if (follows.contains(f)) R.string.followed else R.string.unfollowed, f.label))
+                R.id.action_follow -> currentPageUrl()?.let { Sites.profileOf(it) }?.takeIf { it.site == "Instagram" }?.let { f ->
+                    // Explicit state, no blind toggle: the title always says what tapping will do.
+                    if (igStore.isFollowed(f.handle)) {
+                        igStore.unfollow(f.handle)
+                        toast(getString(R.string.unfollowed, f.label))
+                    } else if (igStore.follow(f.handle) != null) {
+                        toast(getString(R.string.followed, f.label))
+                    }
                     updateFollowItem(f)
                 }
-                R.id.action_following -> startActivity(Intent(this, FollowingActivity::class.java))
+                R.id.action_following -> startActivity(Intent(this, dev.silas.instaview.ig.IgActivity::class.java))
                 R.id.action_share -> currentPageUrl()?.let { share(it) }
                 R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
                 R.id.action_link_settings -> openLinkSettings()
@@ -425,13 +430,14 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Shows "Follow @x" / "Unfollow @x" only while a profile page is open. */
+    /** Shows "Follow @x" / "Unfollow @x" while an Instagram profile is open (following is Instagram-only). */
     private fun updateFollowItem(profile: Follow?) {
         val item = toolbar.menu.findItem(R.id.action_follow) ?: return
-        item.isVisible = profile != null
-        if (profile != null) {
-            val res = if (follows.contains(profile)) R.string.action_unfollow_x else R.string.action_follow_x
-            item.title = getString(res, profile.label)
+        val ig = profile?.takeIf { it.site == "Instagram" }
+        item.isVisible = ig != null
+        if (ig != null) {
+            val res = if (igStore.isFollowed(ig.handle)) R.string.action_unfollow_x else R.string.action_follow_x
+            item.title = getString(res, ig.label)
         }
     }
 
