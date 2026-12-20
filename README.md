@@ -1,0 +1,49 @@
+# InstaView
+
+Tiny Android app (Kotlin, no dependencies) that opens social media links in a WebView,
+instead of bouncing you to the Play Store or the official app.
+
+## Supported sites
+
+| Site      | Hosts                                                         | Embed view (single post, no login wall) |
+|-----------|---------------------------------------------------------------|-----------------------------------------|
+| Instagram | instagram.com, www./m., instagr.am                            | posts, reels, IGTV                      |
+| TikTok    | tiktok.com, www./m., vm./vt. short links                      | videos, photo posts                     |
+| X         | x.com, twitter.com (+ www./mobile.)                           | posts (via platform.twitter.com)        |
+| Threads   | threads.net, threads.com (+ www.)                             | posts                                   |
+| Reddit    | reddit.com, www./m./old./new., redd.it                        | –                                       |
+| Facebook  | facebook.com, www./m./web., fb.com, fb.watch                  | –                                       |
+| Pinterest | pinterest.com, www./de., pin.it                               | –                                       |
+
+Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit test keeps them in sync).
+
+## What it does
+
+- Registers as a handler for the hosts above, and accepts links via the system **Share** sheet.
+- Blocks "open in app" redirects (`intent://`, `instagram://`, `snssdk…://`, `market://`, Play Store,
+  onelink/app.link) and drops the `; wv` WebView marker from the user agent to cut down install nags.
+- Strips share-tracking parameters (`igsh`, `_t`/`_r`, `s`/`t`, `share_id`, `utm_*`, `fbclid`, …).
+- **Embed view** (menu toggle): single posts open via the site's public embed page where one exists.
+- Logins persist (cookies), fullscreen video and photo upload work.
+- Links to other sites open in your normal browser.
+
+## One-time setup (Android 12+)
+
+Only the official apps can *verify* their domains, so Android won't route links to InstaView
+automatically. Enable them once:
+
+**App info → InstaView → Open by default → Add link → tick the entries you want.**
+
+The app offers a shortcut on launch (and under ⋮ → *Link settings*). If an official app is
+installed it may still win for its domains — disable or uninstall it.
+
+## Build
+
+```sh
+./gradlew testDebugUnitTest assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI builds debug and release APKs on every push and PR (workflow artifacts). Pushing a `v*` tag
+creates a GitHub release with the APK attached. The release APK is signed with the CI runner's
+throwaway debug key, so each release has a different signature: uninstall before updating, or
+add a real signing key.
