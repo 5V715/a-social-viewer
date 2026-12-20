@@ -15,7 +15,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
-import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -38,6 +37,7 @@ class MainActivity : Activity() {
     private var filterOverlays = true
     private var desktopMode = false
     private lateinit var mobileUserAgent: String
+    private val follows by lazy { FollowStore(this) }
     private val cleanupScript by lazy { assets.open("cleanup.js").bufferedReader().use { it.readText() } }
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -57,7 +57,7 @@ class MainActivity : Activity() {
             filterOverlays = it.getBoolean(PREF_FILTER, true)
             desktopMode = it.getBoolean(PREF_DESKTOP, false)
         }
-        applySystemBarInsets(findViewById(R.id.root))
+        findViewById<View>(R.id.root).padForSystemBars()
         setUpToolbar()
         setUpWebView()
 
@@ -137,12 +137,19 @@ class MainActivity : Activity() {
     private fun showStartPage() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val (bg, fg) = if (dark) "#000" to "#eee" else "#fff" to "#111"
-        val links = Sites.ALL.joinToString("") { "<a href=\"${it.home}\">${it.name}</a>" }
+        fun esc(t: String) = t.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
+        val followed = follows.all().mapNotNull { f ->
+            f.profileUrl?.let { "<a href=\"${esc(it)}\">${esc(f.label)} <small>${f.site}</small></a>" }
+        }
+        val links = (if (followed.isEmpty()) "" else "<h3>${getString(R.string.following_title)}</h3>" + followed.joinToString("")) +
+            "<h3>${getString(R.string.sites)}</h3>" +
+            Sites.ALL.joinToString("") { "<a href=\"${it.home}\">${it.name}</a>" }
         val html = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>body{font-family:sans-serif;background:$bg;color:$fg;margin:24px}
             a{display:block;padding:16px;margin:8px 0;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none;font-size:18px}
-            p{opacity:.7}</style><p>${getString(R.string.start_hint)}</p>$links"""
+            p,small{opacity:.7}h3{margin:24px 0 4px;font-size:14px;opacity:.7}</style><p>${getString(R.string.start_hint)}</p>$links"""
         toolbar.title = getString(R.string.app_name)
+        updateFollowItem(null)
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
@@ -182,29 +189,18 @@ class MainActivity : Activity() {
                     applyUserAgent()
                     webView.reload()
                 }
+                R.id.action_follow -> currentPageUrl()?.let { Sites.profileOf(it) }?.let { f ->
+                    if (follows.contains(f)) follows.remove(f) else follows.add(f)
+                    toast(getString(if (follows.contains(f)) R.string.followed else R.string.unfollowed, f.label))
+                    updateFollowItem(f)
+                }
+                R.id.action_following -> startActivity(Intent(this, FollowingActivity::class.java))
                 R.id.action_share -> currentPageUrl()?.let { share(it) }
                 R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
                 R.id.action_link_settings -> openLinkSettings()
                 else -> return@setOnMenuItemClickListener false
             }
             true
-        }
-    }
-
-    private fun applySystemBarInsets(root: View) {
-        // targetSdk 35 draws edge-to-edge; keep content clear of the status and navigation bars.
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            } else {
-                @Suppress("DEPRECATION")
-                v.setPadding(
-                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
-                )
-            }
-            insets
         }
     }
 
@@ -255,6 +251,11 @@ class MainActivity : Activity() {
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) = injectCleanup(view)
+
+            // Also fires for in-page (pushState) navigation, which these single-page sites use.
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                updateFollowItem(url.takeIf { it.startsWith("http") }?.let { Sites.profileOf(Sites.clean(it)) })
+            }
 
             override fun onPageFinished(view: WebView, url: String) {
                 injectCleanup(view)
@@ -327,6 +328,16 @@ class MainActivity : Activity() {
             }
             useWideViewPort = desktopMode
             loadWithOverviewMode = desktopMode
+        }
+    }
+
+    /** Shows "Follow @x" / "Unfollow @x" only while a profile page is open. */
+    private fun updateFollowItem(profile: Follow?) {
+        val item = toolbar.menu.findItem(R.id.action_follow) ?: return
+        item.isVisible = profile != null
+        if (profile != null) {
+            val res = if (follows.contains(profile)) R.string.action_unfollow_x else R.string.action_follow_x
+            item.title = getString(res, profile.label)
         }
     }
 
@@ -409,6 +420,8 @@ class MainActivity : Activity() {
     }
 
     private fun toast(res: Int) = Toast.makeText(this, res, Toast.LENGTH_SHORT).show()
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     private companion object {
         const val REQUEST_FILE = 1

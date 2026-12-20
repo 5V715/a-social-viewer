@@ -12,6 +12,22 @@
     <string name="action_link_settings">Link settings</string>
 
     <string name="start_hint">Open a site, or tap a supported link in any app. Embed view (menu) shows single posts without the login wall.</string>
+    <string name="sites">Sites</string>
+    <string name="following_title">Following</string>
+    <string name="following_empty">Not following anyone yet.\n\nOpen a profile and choose ⋮ → Follow. The list is stored only on this device.</string>
+    <string name="stories">Stories</string>
+    <string name="action_follow">Follow</string>
+    <string name="action_follow_x">Follow %1$s</string>
+    <string name="action_unfollow_x">Unfollow %1$s</string>
+    <string name="action_unfollow">Unfollow</string>
+    <string name="unfollow_confirm">Unfollow %1$s on %2$s?</string>
+    <string name="followed">Following %1$s</string>
+    <string name="unfollowed">Unfollowed %1$s</string>
+    <string name="action_export">Export list…</string>
+    <string name="action_import">Import list…</string>
+    <string name="export_done">Exported %1$d accounts</string>
+    <string name="import_done">Imported %1$d new accounts</string>
+    <string name="file_error">Could not read/write file: %1$s</string>
     <string name="open_with">Open with</string>
     <string name="no_instagram_link">No supported link found in shared text</string>
     <string name="no_app_for_link">No app can open this link</string>
