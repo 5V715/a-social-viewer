@@ -56,12 +56,12 @@
     <string name="action_report_page">Report page structure…</string>
     <string name="action_viewer">Story viewer…</string>
     <string name="viewer_title">Instagram story viewer</string>
-    <string name="viewer_message">Instagram shows stories only when you're logged in. A viewer site shows them without login; the Stories button then opens it and searches the username for you.\n\nUse {user} in the address if the site has one page per account. Note: the viewer site sees which accounts you look up.</string>
+    <string name="viewer_message">Instagram shows stories only when you\'re logged in. A viewer site shows them without login; the Stories button then opens it and searches the username for you.\n\nUse {user} in the address if the site has one page per account. Note: the viewer site sees which accounts you look up.</string>
     <string name="viewer_hint">https://viewer.example/ or …/{user}</string>
     <string name="viewer_save">Save</string>
     <string name="viewer_use_instagram">Instagram (login)</string>
     <string name="viewer_invalid">Enter an https:// address</string>
-    <string name="viewer_no_search_box">Couldn't find the viewer's search box. Type %1$s yourself.</string>
+    <string name="viewer_no_search_box">Couldn\'t find the viewer\'s search box. Type %1$s yourself.</string>
     <string name="open_with">Open with</string>
     <string name="no_instagram_link">No supported link found in shared text</string>
     <string name="no_app_for_link">No app can open this link</string>
