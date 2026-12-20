@@ -14,7 +14,7 @@
     <string name="start_hint">Open a site, or tap a supported link in any app. Embed view (menu) shows single posts without the login wall.</string>
     <string name="sites">Sites</string>
     <string name="following_title">Following</string>
-    <string name="following_empty">Not following anyone yet.\n\nOpen a profile and choose ⋮ → Follow. The list is stored only on this device.</string>
+    <string name="following_empty">Not following anyone yet.\n\nTap + to add an account by username, or open a profile and choose ⋮ → Follow. The list is stored only on this device.</string>
     <string name="stories">Stories</string>
     <string name="action_follow">Follow</string>
     <string name="action_follow_x">Follow %1$s</string>
@@ -28,6 +28,12 @@
     <string name="export_done">Exported %1$d accounts</string>
     <string name="import_done">Imported %1$d new accounts</string>
     <string name="file_error">Could not read/write file: %1$s</string>
+    <string name="action_add">Add account</string>
+    <string name="add_title">Follow an account</string>
+    <string name="add_username_hint">Exact username (or paste a profile link)</string>
+    <string name="add_hint_reddit">r/community or u/username</string>
+    <string name="add_invalid">Not a valid %1$s username</string>
+    <string name="add_exists">Already following %1$s</string>
     <string name="action_check">Check for new posts</string>
     <string name="checking_progress">Checking %1$d/%2$d…</string>
     <string name="checking_now">Checking…</string>

@@ -8,9 +8,15 @@ import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.BaseAdapter
+import android.widget.EditText
 import android.widget.Button
 import android.widget.ListView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.Toolbar
@@ -46,6 +52,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
             inflateMenu(R.menu.following)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
+                    R.id.action_add -> showAddDialog()
                     R.id.action_check -> startCheck(force = true)
                     R.id.action_export -> exportList()
                     R.id.action_import -> importList()
@@ -88,6 +95,64 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         findViewById<WebView>(R.id.checker).destroy()
         super.onDestroy()
     }
+
+    // --- Add by username --------------------------------------------------------------------------
+
+    private fun showAddDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_add_follow, null)
+        val network = view.findViewById<Spinner>(R.id.network)
+        val username = view.findViewById<EditText>(R.id.username)
+        network.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, Sites.ALL.map { it.name })
+        network.setSelection(Sites.ALL.indexOfFirst { it.name == lastAddSite }.coerceAtLeast(0))
+        network.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                username.hint = getString(
+                    if (Sites.ALL[pos].name == "Reddit") R.string.add_hint_reddit else R.string.add_username_hint,
+                )
+                username.error = null
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.add_title)
+            .setView(view)
+            .setPositiveButton(R.string.action_follow, null) // set below so invalid input keeps the dialog open
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+
+        fun submit() {
+            val site = Sites.ALL[network.selectedItemPosition]
+            val follow = Sites.followFromInput(site, username.text.toString())
+            when {
+                follow == null -> username.error = getString(R.string.add_invalid, site.name)
+                store.contains(follow) -> username.error = getString(R.string.add_exists, follow.label)
+                else -> {
+                    lastAddSite = site.name
+                    store.add(follow)
+                    adapter.reload()
+                    toast(getString(R.string.followed, follow.label))
+                    dialog.dismiss()
+                    // Record the baseline right away so the next check can report new posts.
+                    if (!checker.isRunning) checker.start(listOf(follow), force = true)
+                }
+            }
+        }
+
+        username.setOnEditorActionListener { _, actionId, _ ->
+            (actionId == EditorInfo.IME_ACTION_DONE).also { if (it) submit() }
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
+            username.requestFocus()
+        }
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.show()
+    }
+
+    private var lastAddSite: String?
+        get() = getPreferences(MODE_PRIVATE).getString("last_add_site", null)
+        set(value) { getPreferences(MODE_PRIVATE).edit().putString("last_add_site", value).apply() }
 
     // --- New-post checks -------------------------------------------------------------------------
 
