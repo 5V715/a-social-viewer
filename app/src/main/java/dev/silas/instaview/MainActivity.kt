@@ -35,6 +35,10 @@ class MainActivity : Activity() {
     private lateinit var fullscreenContainer: FrameLayout
 
     private var embedMode = false
+    private var filterOverlays = true
+    private var desktopMode = false
+    private lateinit var mobileUserAgent: String
+    private val cleanupScript by lazy { assets.open("cleanup.js").bufferedReader().use { it.readText() } }
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -48,7 +52,11 @@ class MainActivity : Activity() {
         fullscreenContainer = findViewById(R.id.fullscreen_container)
         webView = findViewById(R.id.webview)
 
-        embedMode = getPreferences(MODE_PRIVATE).getBoolean(PREF_EMBED, false)
+        getPreferences(MODE_PRIVATE).let {
+            embedMode = it.getBoolean(PREF_EMBED, false)
+            filterOverlays = it.getBoolean(PREF_FILTER, true)
+            desktopMode = it.getBoolean(PREF_DESKTOP, false)
+        }
         applySystemBarInsets(findViewById(R.id.root))
         setUpToolbar()
         setUpWebView()
@@ -149,6 +157,8 @@ class MainActivity : Activity() {
     private fun setUpToolbar() {
         toolbar.inflateMenu(R.menu.main)
         toolbar.menu.findItem(R.id.action_embed).isChecked = embedMode
+        toolbar.menu.findItem(R.id.action_filter).isChecked = filterOverlays
+        toolbar.menu.findItem(R.id.action_desktop).isChecked = desktopMode
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_reload -> webView.reload()
@@ -156,8 +166,21 @@ class MainActivity : Activity() {
                 R.id.action_embed -> {
                     embedMode = !embedMode
                     item.isChecked = embedMode
-                    getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_EMBED, embedMode).apply()
+                    savePref(PREF_EMBED, embedMode)
                     currentPageUrl()?.let { load(it) }
+                }
+                R.id.action_filter -> {
+                    filterOverlays = !filterOverlays
+                    item.isChecked = filterOverlays
+                    savePref(PREF_FILTER, filterOverlays)
+                    webView.reload()
+                }
+                R.id.action_desktop -> {
+                    desktopMode = !desktopMode
+                    item.isChecked = desktopMode
+                    savePref(PREF_DESKTOP, desktopMode)
+                    applyUserAgent()
+                    webView.reload()
                 }
                 R.id.action_share -> currentPageUrl()?.let { share(it) }
                 R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
@@ -196,11 +219,12 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = true
             setSupportMultipleWindows(false)
-            // Instagram detects the WebView marker ("; wv") and pushes harder towards the app.
-            userAgentString = userAgentString
-                .replace("; wv", "")
-                .replace(Regex("""Version/\d+(\.\d+)* """), "")
         }
+        // Sites detect the WebView marker ("; wv") and push harder towards their apps.
+        mobileUserAgent = webView.settings.userAgentString
+            .replace("; wv", "")
+            .replace(Regex("""Version/\d+(\.\d+)* """), "")
+        applyUserAgent()
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -230,7 +254,10 @@ class MainActivity : Activity() {
                 progress.visibility = View.VISIBLE
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String) = injectCleanup(view)
+
             override fun onPageFinished(view: WebView, url: String) {
+                injectCleanup(view)
                 progress.visibility = View.GONE
                 if (url.startsWith("http")) {
                     toolbar.title = Sites.siteFor(Sites.unembed(url))?.name ?: getString(R.string.app_name)
@@ -241,6 +268,8 @@ class MainActivity : Activity() {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progress.progress = newProgress
+                // Inject as early as the new document exists; the script guards against double runs.
+                if (newProgress >= 10) injectCleanup(view)
             }
 
             override fun onReceivedTitle(view: WebView, title: String?) {
@@ -280,6 +309,29 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    /** Hides app banners, login / sign-up / cookie / promo overlays; see assets/cleanup.js. */
+    private fun injectCleanup(view: WebView) {
+        if (!filterOverlays || view.url?.startsWith("http") != true) return
+        view.evaluateJavascript(cleanupScript, null)
+    }
+
+    /** Desktop pages don't nag about apps; derived from the real UA so the Chrome version stays current. */
+    private fun applyUserAgent() {
+        webView.settings.apply {
+            if (desktopMode) {
+                val chrome = Regex("""Chrome/[\d.]+""").find(mobileUserAgent)?.value ?: "Chrome/131.0.0.0"
+                userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chrome Safari/537.36"
+            } else {
+                userAgentString = mobileUserAgent
+            }
+            useWideViewPort = desktopMode
+            loadWithOverviewMode = desktopMode
+        }
+    }
+
+    private fun savePref(key: String, value: Boolean) =
+        getPreferences(MODE_PRIVATE).edit().putBoolean(key, value).apply()
 
     private fun hideCustomView() {
         fullscreenContainer.removeAllViews()
@@ -361,6 +413,8 @@ class MainActivity : Activity() {
     private companion object {
         const val REQUEST_FILE = 1
         const val PREF_EMBED = "embed_mode"
+        const val PREF_FILTER = "filter_overlays"
+        const val PREF_DESKTOP = "desktop_mode"
         const val PREF_HINT_DISMISSED = "link_hint_dismissed"
     }
 }

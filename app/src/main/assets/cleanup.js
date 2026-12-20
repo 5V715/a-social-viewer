@@ -1,0 +1,151 @@
+/*
+ * InstaView page filter. Injected into every page (repeatedly; guarded by window.__iv).
+ *
+ * Hides app-install banners, "open in app" / login / sign-up / cookie / promo overlays and the
+ * dimmed backdrops behind them, then re-enables scrolling and removes content blur.
+ * Never touches anything that contains a <video> or a lot of text (that is content, not an overlay).
+ */
+(function () {
+  // Too early (no document yet): bail without setting the guard so a later injection runs.
+  if (window.__iv || !document.documentElement) return;
+  window.__iv = { hidden: 0, sweeps: 0 };
+
+  var HIDE = 'data-iv-hidden';
+
+  // Words that make a floating element a nag rather than content (English + German).
+  var NAG = new RegExp([
+    '\\b(open|use|get|continue|watch|view|see|switch to|try)\\b[^.\\n]{0,40}\\b(app|instagram|tiktok|reddit|threads|pinterest|facebook|x)\\b',
+    'download( the)? app', 'install( the)? app', 'get the app', '\\bin(stall)? app\\b', 'app store', 'google play',
+    'log ?in', 'sign ?up', 'sign in', 'create (an |new )?account', 'join (now|today|reddit|tiktok|pinterest)',
+    'not now', 'see more (posts|videos|photos)', 'never miss', 'cookies?', 'premium', 'upgrade', 'free trial',
+    'app (öffnen|herunterladen|installieren|laden|nutzen)', '(in der|zur) app', 'anmelden', 'registrieren',
+    'konto erstellen', 'jetzt nicht', 'mehr (beiträge|videos)'
+  ].join('|'), 'i');
+
+  var CSS = [
+    // Generic app-promo / smart-banner patterns used across sites.
+    '[class*="OpenInApp" i]', '[class*="open-in-app" i]', '[class*="open_in_app" i]',
+    '[class*="AppBanner" i]', '[class*="app-banner" i]', '[class*="smart-banner" i]', '[class*="smartbanner" i]',
+    '[class*="AppInstall" i]', '[class*="app-install" i]', '[class*="download-app" i]', '[class*="DownloadApp" i]',
+    '[class*="xpromo" i]', '[id*="xpromo" i]', '[bundlename*="xpromo" i]', '[class*="upsell" i]',
+    'a[href^="intent:"]', 'a[href*="play.google.com/store"]', 'a[href*="apps.apple.com"]',
+    'a[href*="onelink.me"]', 'a[href*=".app.link"]', 'a[href*="app.adjust.com"]'
+  ].join(',') + '{display:none!important}';
+
+  function addStyle() {
+    if (!document.head || document.getElementById('iv-style')) return;
+    var s = document.createElement('style');
+    s.id = 'iv-style';
+    s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+
+  function hide(el) {
+    if (!el || el === document.body || el === document.documentElement || el.hasAttribute(HIDE)) return;
+    el.setAttribute(HIDE, '');
+    el.style.setProperty('display', 'none', 'important');
+    window.__iv.hidden++;
+  }
+
+  function isContent(el) {
+    if (el.querySelector('video')) return true;
+    var text = (el.innerText || '').trim();
+    return text.length > 600;
+  }
+
+  function coversViewport(r) {
+    return r.width >= innerWidth * 0.8 && r.height >= innerHeight * 0.8;
+  }
+
+  function isFloating(el, cs) {
+    return cs.position === 'fixed' || cs.position === 'sticky' ||
+      el.getAttribute('role') === 'dialog' || el.getAttribute('role') === 'alertdialog' ||
+      el.getAttribute('aria-modal') === 'true' || el.tagName === 'DIALOG';
+  }
+
+  function isTransparentBg(cs) {
+    var m = cs.backgroundColor.match(/rgba?\(([^)]+)\)/);
+    if (!m) return true;
+    var parts = m[1].split(',');
+    return parts.length === 4 && parseFloat(parts[3]) < 1;
+  }
+
+  /** Decide for one floating element; returns true if hidden. */
+  function judge(el) {
+    if (el.hasAttribute(HIDE)) return true;
+    var cs = getComputedStyle(el);
+    if (!isFloating(el, cs) || cs.display === 'none') return false;
+    if (isContent(el)) return false;
+    var text = (el.innerText || '').trim();
+    var r = el.getBoundingClientRect();
+    if (text && NAG.test(text)) { hide(el); return true; }
+    // Empty dimmed / blurred backdrop over the page.
+    if (coversViewport(r) && text.length < 20 && !el.querySelector('img,canvas,picture') &&
+        (isTransparentBg(cs) || cs.backdropFilter !== 'none')) {
+      hide(el); return true;
+    }
+    return false;
+  }
+
+  function sweep() {
+    window.__iv.sweeps++;
+    addStyle();
+    if (!document.body) return;
+    var candidates = new Set();
+    // Anything the page declares as a dialog.
+    document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog')
+      .forEach(function (d) { candidates.add(d); });
+    // Every fixed / sticky element (banners, sheets, modals, toasts). Debounced, so a full scan is fine.
+    var all = document.body.getElementsByTagName('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.hasAttribute(HIDE)) continue;
+      var pos = getComputedStyle(el).position;
+      if (pos === 'fixed' || pos === 'sticky') candidates.add(el);
+    }
+    candidates.forEach(judge);
+    // Only undo scroll locks once we removed something: some feeds lock body scroll on purpose.
+    if (window.__iv.hidden > 0) unlock();
+  }
+
+  /** Undo the scroll lock and blur a removed modal leaves behind. */
+  function unlock() {
+    [document.documentElement, document.body].forEach(function (el) {
+      var cs = getComputedStyle(el);
+      if (cs.overflow === 'hidden' || cs.overflowY === 'hidden') el.style.setProperty('overflow', 'auto', 'important');
+      if (el === document.body && cs.position === 'fixed') {
+        el.style.setProperty('position', 'static', 'important');
+        el.style.removeProperty('top');
+      }
+    });
+    var probe = document.elementsFromPoint(innerWidth / 2, innerHeight / 2) || [];
+    probe.forEach(function (el) {
+      for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+        var f = getComputedStyle(n).filter;
+        if (f && f.indexOf('blur') !== -1) n.style.setProperty('filter', 'none', 'important');
+      }
+    });
+  }
+
+  // Pages open popups and redirect via JS too; neuter the most common ones.
+  var origOpen = window.open;
+  window.open = function (url) {
+    if (url && /^(intent|market|snssdk|instagram|fb|twitter|reddit|pinterest|barcelona):/i.test(String(url))) return null;
+    return origOpen.apply(window, arguments);
+  };
+
+  var timer = null;
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(function () { timer = null; try { sweep(); } catch (e) {} }, 300);
+  }
+
+  window.__iv.sweep = sweep;
+  schedule();
+  document.addEventListener('DOMContentLoaded', schedule);
+  window.addEventListener('load', schedule);
+  window.addEventListener('scroll', schedule, { passive: true });
+  new MutationObserver(schedule).observe(document.documentElement, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'role', 'aria-modal', 'open']
+  });
+})();
