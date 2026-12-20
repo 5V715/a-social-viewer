@@ -31,6 +31,9 @@ class FeedChecker(
     private var current: Follow? = null
     private var polls = 0
     private var lastLinks: List<Post>? = null
+    private val extractScript by lazy {
+        webView.context.assets.open("extract.js").bufferedReader().use { it.readText() }
+    }
     private val privacyScript by lazy {
         webView.context.assets.open("privacy.js").bufferedReader().use { it.readText() }
     }
@@ -113,7 +116,7 @@ class FeedChecker(
     private fun poll() {
         val f = current ?: return
         val site = f.siteOrNull ?: return finish(f, emptyList())
-        webView.evaluateJavascript(FeedExtract.script(site.postPattern!!)) { result ->
+        webView.evaluateJavascript(FeedExtract.script(extractScript, site.postPattern!!)) { result ->
             if (current != f) return@evaluateJavascript // cancelled meanwhile
             val links = FeedExtract.parse(result, site)
             val stable = links.isNotEmpty() && links == lastLinks

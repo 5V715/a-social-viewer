@@ -14,7 +14,7 @@
     <string name="start_hint">Open a site, or tap a supported link in any app. Embed view (menu) shows single posts without the login wall.</string>
     <string name="sites">Sites</string>
     <string name="following_title">Following</string>
-    <string name="following_empty">Not following anyone yet.\n\nTap + to add an account by username, or open a profile and choose ⋮ → Follow. The list is stored only on this device.</string>
+    <string name="following_empty">Not following anyone yet.\n\nTap + to add an account by username, or open a profile and choose ⋮ → Follow. Tap an account to see its posts. The list is stored only on this device.</string>
     <string name="stories">Stories</string>
     <string name="action_follow">Follow</string>
     <string name="action_follow_x">Follow %1$s</string>
@@ -38,7 +38,17 @@
     <string name="checking_progress">Checking %1$d/%2$d…</string>
     <string name="checking_now">Checking…</string>
     <string name="status_new">● %1$d new · %2$s</string>
-    <string name="status_ok">No new posts · %1$s</string>
+    <string name="status_posts">%1$d posts · checked %2$s</string>
+    <string name="status_stale">%1$d posts (last check: nothing visible logged out) · %2$s</string>
+    <string name="tab_feed">Feed</string>
+    <string name="tab_accounts">Accounts</string>
+    <string name="feed_empty_no_follows">Follow accounts and their latest posts show up here.</string>
+    <string name="feed_empty_no_posts">No posts loaded yet. They appear after the first check of your accounts.</string>
+    <string name="feed_empty_account">No posts loaded for this account. The site may not show posts to logged-out visitors.</string>
+    <string name="feed_new">NEW</string>
+    <string name="feed_open_profile">Open profile</string>
+    <string name="feed_all_accounts">All accounts</string>
+    <string name="feed_mark_seen">Mark all as seen</string>
     <string name="status_nothing">No posts visible logged out · %1$s</string>
     <string name="status_unsupported">New-post check not available for this site</string>
     <string name="action_report">Report overlay…</string>
