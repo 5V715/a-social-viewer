@@ -38,7 +38,8 @@ class FeedsTest {
     fun `script calls the extractor with the pattern as an escaped JS string`() {
         val js = FeedExtract.script("/*extract*/", site("TikTok").postPattern!!)
         assertTrue(js, js.startsWith("/*extract*/"))
-        assertTrue(js, js.endsWith("""window.__ivExtract("/@[^/]+/(?:video|photo)/(\\d+)")"""))
+        assertTrue(js, js.contains("""window.__ivExtract("/@[^/]+/(?:video|photo)/(\\d+)")"""))
+        assertTrue(js, js.contains("window.__ivCaptured")) // captured JSON posts are appended
     }
 
     @Test
