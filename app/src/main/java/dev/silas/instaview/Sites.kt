@@ -29,6 +29,8 @@ data class Site(
      * Null if new-post checks aren't supported for this site.
      */
     val postPattern: String? = null,
+    /** Link to a single post from its id, for posts known only from captured JSON; null if unsupported. */
+    val postUrl: ((handle: String, id: String) -> String)? = null,
 )
 
 /** Single-segment profile paths like /natgeo/, minus the site's own top-level pages. */
@@ -59,6 +61,7 @@ object Sites {
             ),
             storyUrl = { "https://www.instagram.com/stories/$it/" },
             postPattern = """/(?:p|reel)/([A-Za-z0-9_-]{5,})""",
+            postUrl = { _, id -> "https://www.instagram.com/p/$id/" },
         ),
         Site(
             name = "TikTok",
@@ -71,6 +74,7 @@ object Sites {
             },
             profile = { path -> Regex("^/(@[A-Za-z0-9._]+)/?$").find(path)?.groupValues?.get(1) },
             postPattern = """/@[^/]+/(?:video|photo)/(\d+)""",
+            postUrl = { handle, id -> "https://www.tiktok.com/$handle/video/$id" },
         ),
         Site(
             name = "X",
@@ -90,6 +94,7 @@ object Sites {
                     "logout", "signup", "tos", "privacy", "jobs", "premium", "communities", "lists", "bookmarks"),
             ),
             postPattern = """/[A-Za-z0-9_]{1,15}/status/(\d+)""",
+            postUrl = { handle, id -> "https://x.com/$handle/status/$id" },
         ),
         Site(
             name = "Threads",
@@ -104,6 +109,7 @@ object Sites {
             },
             profile = { path -> Regex("^/(@[A-Za-z0-9._]+)/?$").find(path)?.groupValues?.get(1) },
             postPattern = """/@[^/]+/post/([A-Za-z0-9_-]+)""",
+            postUrl = { handle, id -> "https://www.threads.com/$handle/post/$id" },
         ),
         Site(
             name = "Reddit",
@@ -118,6 +124,7 @@ object Sites {
             },
             profileUrl = { "https://www.reddit.com/$it/" },
             postPattern = """/comments/([a-z0-9]+)""",
+            postUrl = { _, id -> "https://www.reddit.com/comments/$id/" },
         ),
         Site(
             name = "Facebook",
@@ -144,6 +151,7 @@ object Sites {
                     "news_hub", "videos", "shopping", "categories", "topics", "about", "_"),
             ),
             postPattern = """/pin/(\d+)""",
+            postUrl = { _, id -> "https://www.pinterest.com/pin/$id/" },
         ),
     )
 

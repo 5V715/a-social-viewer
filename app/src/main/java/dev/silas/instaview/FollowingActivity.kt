@@ -1,8 +1,11 @@
 package dev.silas.instaview
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateUtils
@@ -10,22 +13,29 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.BaseAdapter
-import android.widget.EditText
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ListView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.Toolbar
-import android.webkit.WebView
+import org.json.JSONObject
 import java.time.LocalDate
 
 /**
- * Local list of followed accounts: tap opens the profile, "Stories" opens Instagram stories.
- * While the screen is open it checks public profile pages for new posts (never in the background).
+ * Followed accounts, with two tabs:
+ * - Feed: everyone's latest posts, newest first (or one account's, after tapping it in Accounts).
+ * - Accounts: the list itself; tap shows that account's posts, long-press unfollows.
+ * While the screen is open it checks the public profile pages (never in the background).
  */
 class FollowingActivity : Activity(), FeedChecker.Listener {
 
@@ -34,7 +44,16 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
     private lateinit var checker: FeedChecker
     private lateinit var toolbar: Toolbar
     private lateinit var adapter: FollowAdapter
+    private lateinit var feedView: WebView
+    private lateinit var accountsTab: View
+    private lateinit var tabFeed: TextView
+    private lateinit var tabAccounts: TextView
     private var accentColor = 0
+
+    private var showingFeed = true
+    /** Account the feed is narrowed to, or null for everyone. */
+    private var feedFilter: Follow? = null
+    private var feedLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +67,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         }
 
         toolbar = findViewById<Toolbar>(R.id.toolbar).apply {
-            setNavigationOnClickListener { finish() }
+            setNavigationOnClickListener { onBack() }
             inflateMenu(R.menu.following)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
@@ -66,21 +85,28 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         findViewById<ListView>(R.id.list).apply {
             adapter = this@FollowingActivity.adapter
             emptyView = findViewById(R.id.empty)
-            setOnItemClickListener { _, _, pos, _ ->
-                val f = this@FollowingActivity.adapter.getItem(pos)
-                feeds.clearNew(f) // new posts show at the top of the profile
-                f.profileUrl?.let(::open)
-            }
+            setOnItemClickListener { _, _, pos, _ -> showAccount(this@FollowingActivity.adapter.getItem(pos)) }
             setOnItemLongClickListener { _, _, pos, _ ->
                 confirmRemove(this@FollowingActivity.adapter.getItem(pos))
                 true
             }
         }
+
+        accountsTab = findViewById(R.id.accounts_tab)
+        tabFeed = findViewById(R.id.tab_feed)
+        tabAccounts = findViewById(R.id.tab_accounts)
+        tabFeed.setOnClickListener { feedFilter = null; selectTab(feed = true); renderFeed(inPlace = false) }
+        tabAccounts.setOnClickListener { selectTab(feed = false) }
+
+        feedView = findViewById(R.id.feed)
+        setUpFeedView()
+        selectTab(feed = getPreferences(MODE_PRIVATE).getBoolean(PREF_TAB_FEED, true))
     }
 
     override fun onResume() {
         super.onResume()
         adapter.reload()
+        renderFeed(inPlace = feedLoaded)
         startCheck(force = false)
     }
 
@@ -93,7 +119,125 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
     override fun onDestroy() {
         checker.cancel()
         findViewById<WebView>(R.id.checker).destroy()
+        feedView.destroy()
         super.onDestroy()
+    }
+
+    @Deprecated("Still delivered: the app does not opt into OnBackInvokedCallback")
+    override fun onBackPressed() = onBack()
+
+    private fun onBack() {
+        if (showingFeed && feedFilter != null) {
+            feedFilter = null
+            renderFeed(inPlace = false)
+        } else {
+            finish()
+        }
+    }
+
+    // --- Tabs & feed ---------------------------------------------------------------------------------
+
+    private fun selectTab(feed: Boolean) {
+        showingFeed = feed
+        feedView.visibility = if (feed) View.VISIBLE else View.GONE
+        accountsTab.visibility = if (feed) View.GONE else View.VISIBLE
+        for ((tab, selected) in listOf(tabFeed to feed, tabAccounts to !feed)) {
+            tab.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            tab.setTextColor(if (selected) accentColor else tabTextColor)
+        }
+        getPreferences(MODE_PRIVATE).edit().putBoolean(PREF_TAB_FEED, feed).apply()
+    }
+
+    private val tabTextColor by lazy { findViewById<TextView>(R.id.empty).currentTextColor }
+
+    private fun showAccount(f: Follow) {
+        feedFilter = f
+        selectTab(feed = true)
+        renderFeed(inPlace = false)
+        feeds.clearNew(f) // shown now; the badges disappear on the next redraw
+        adapter.notifyDataSetChanged()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setUpFeedView() {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(feedView, false)
+        feedView.settings.apply {
+            javaScriptEnabled = true // only for in-place updates of our own page
+            allowFileAccess = false
+            setGeolocationEnabled(false)
+        }
+        feedView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                if (url.startsWith("iv:")) {
+                    onFeedAction(url.removePrefix("iv:"))
+                } else if (url.startsWith("http")) {
+                    markSeen(url)
+                    open(url)
+                }
+                return true // the feed page itself never navigates
+            }
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (Privacy.shouldBlock(request.url.toString())) blockedResponse() else null
+        }
+    }
+
+    private fun onFeedAction(action: String) {
+        val f = feedFilter
+        when (action) {
+            "all" -> { feedFilter = null; renderFeed(inPlace = false) }
+            "profile" -> f?.profileUrl?.let(::open)
+            "stories" -> f?.storyUrl?.let(::open)
+            "seen" -> { store.all().forEach(feeds::clearNew); renderFeed(inPlace = true); adapter.notifyDataSetChanged() }
+            "add" -> showAddDialog()
+            "check" -> startCheck(force = true)
+        }
+    }
+
+    private fun markSeen(url: String) {
+        for (f in store.all()) {
+            feeds.posts(f).firstOrNull { it.post.url == url }?.let { feeds.markSeen(f, it.post.id); return }
+        }
+    }
+
+    /** Draws the feed; [inPlace] keeps the scroll position (used while checks come in). */
+    private fun renderFeed(inPlace: Boolean) {
+        val follows = store.all()
+        if (feedFilter != null && feedFilter !in follows) feedFilter = null
+        val now = System.currentTimeMillis()
+        val body = FeedRenderer.body(
+            items = feeds.feed(follows),
+            filter = feedFilter,
+            hasFollows = follows.isNotEmpty(),
+            labels = labels,
+            formatTime = { t ->
+                DateUtils.getRelativeTimeSpanString(t, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE)
+                    .toString()
+            },
+        )
+        if (inPlace && feedLoaded) {
+            feedView.evaluateJavascript("document.getElementById('feed').innerHTML=${JSONObject.quote(body)};", null)
+        } else {
+            val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            feedView.loadDataWithBaseURL(null, FeedRenderer.page(body, dark), "text/html", "utf-8", null)
+            feedLoaded = true
+        }
+    }
+
+    private val labels by lazy {
+        FeedRenderer.Labels(
+            emptyNoFollows = getString(R.string.feed_empty_no_follows),
+            emptyNoPosts = getString(R.string.feed_empty_no_posts),
+            emptyAccount = getString(R.string.feed_empty_account),
+            newBadge = getString(R.string.feed_new),
+            openProfile = getString(R.string.feed_open_profile),
+            stories = getString(R.string.stories),
+            allAccounts = getString(R.string.feed_all_accounts),
+            markSeen = getString(R.string.feed_mark_seen),
+            addAccount = getString(R.string.action_add),
+            checkNow = getString(R.string.action_check),
+        )
     }
 
     // --- Add by username --------------------------------------------------------------------------
@@ -133,7 +277,8 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
                     adapter.reload()
                     toast(getString(R.string.followed, follow.label))
                     dialog.dismiss()
-                    // Record the baseline right away so the next check can report new posts.
+                    renderFeed(inPlace = true)
+                    // Load the account's posts right away.
                     if (!checker.isRunning) checker.start(listOf(follow), force = true)
                 }
             }
@@ -154,7 +299,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         get() = getPreferences(MODE_PRIVATE).getString("last_add_site", null)
         set(value) { getPreferences(MODE_PRIVATE).edit().putString("last_add_site", value).apply() }
 
-    // --- New-post checks -------------------------------------------------------------------------
+    // --- Checks ------------------------------------------------------------------------------------
 
     private fun startCheck(force: Boolean) {
         if (checker.isRunning) return
@@ -166,7 +311,10 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         adapter.notifyDataSetChanged()
     }
 
-    override fun onChecked(follow: Follow) = adapter.notifyDataSetChanged()
+    override fun onChecked(follow: Follow) {
+        adapter.notifyDataSetChanged()
+        renderFeed(inPlace = true)
+    }
 
     override fun onCheckFinished() {
         toolbar.subtitle = null
@@ -184,6 +332,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
                 store.remove(f)
                 feeds.forget(f)
                 adapter.reload()
+                renderFeed(inPlace = true)
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -221,6 +370,7 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
                     val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
                     toast(getString(R.string.import_done, store.import(text)))
                     adapter.reload()
+                    renderFeed(inPlace = true)
                 }
             }
         } catch (e: Exception) {
@@ -246,8 +396,8 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
             val view = convertView ?: layoutInflater.inflate(R.layout.item_follow, parent, false)
             val f = items[position]
             view.findViewById<TextView>(R.id.handle).text = f.label
-            view.findViewById<TextView>(R.id.site).text = f.site
             val site = view.findViewById<TextView>(R.id.site)
+            site.text = f.site
             view.findViewById<TextView>(R.id.status).apply {
                 val text = statusText(f)
                 visibility = if (text != null) View.VISIBLE else View.GONE
@@ -271,15 +421,18 @@ class FollowingActivity : Activity(), FeedChecker.Listener {
         val ago = DateUtils.getRelativeTimeSpanString(
             st.checkedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
         ).toString()
+        val count = feeds.posts(f).size
         return when {
             st.newPosts.isNotEmpty() -> getString(R.string.status_new, st.newPosts.size, ago)
-            st.status == FeedStore.Status.NOTHING_VISIBLE -> getString(R.string.status_nothing, ago)
-            else -> getString(R.string.status_ok, ago)
+            st.status == FeedStore.Status.NOTHING_VISIBLE && count == 0 -> getString(R.string.status_nothing, ago)
+            st.status == FeedStore.Status.NOTHING_VISIBLE -> getString(R.string.status_stale, count, ago)
+            else -> getString(R.string.status_posts, count, ago)
         }
     }
 
     private companion object {
         const val REQUEST_EXPORT = 10
         const val REQUEST_IMPORT = 11
+        const val PREF_TAB_FEED = "tab_feed"
     }
 }

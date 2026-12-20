@@ -34,12 +34,17 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
   only on the device, no account needed. Tap opens the profile, **Stories** opens Instagram stories
   (Instagram shows those only when you're logged in inside InstaView). Export/import as JSON.
   Followed accounts also appear on the start page.
-- **New-post check** (only while the Following screen is open, never in the background): a hidden
-  WebView loads each followed public profile — one at a time, 4 s apart, images off — and compares
-  the post links with what you've already seen. New posts show as "● N new" until you open the
-  profile. Auto-check on open skips accounts checked in the last 30 min; ⟳ forces a check.
+- **Feed** (⋮ → *Following* → Feed tab): the latest posts of everyone you follow, newest first, with
+  thumbnail, caption snippet, date and a NEW badge; tap an account (Accounts tab) for just its posts.
+  Posts appear right after following, not only new ones. Up to 30 posts per account are kept on the device.
+- **How the feed is filled** (only while the Following screen is open, never in the background): a
+  hidden WebView loads each followed public profile — one at a time, 4 s apart, images off. It reads
+  the post links on the page ([`extract.js`](app/src/main/assets/extract.js)) and the JSON the page
+  loads itself ([`capture.js`](app/src/main/assets/capture.js), via androidx.webkit document-start
+  scripts) for exact dates, captions and thumbnails. No extra requests, nothing leaves the device.
+  Dates otherwise come from post ids (Instagram/Threads shortcodes, TikTok, X) or the page.
   Works best for Instagram, TikTok, Threads, Reddit and Pinterest; X shows little when logged out,
-  Facebook isn't supported.
+  Facebook isn't supported. Instagram stories need a login inside InstaView.
 - **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
   are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/instaview/Privacy.kt));
   redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;
