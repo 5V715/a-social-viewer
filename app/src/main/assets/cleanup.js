@@ -141,6 +141,34 @@
   }
 
   window.__iv.sweep = sweep;
+
+  /**
+   * Debug report for "Report overlay": every floating or large positioned element with its
+   * decision, so missed overlays can be fixed. Text is truncated; no form values are included.
+   */
+  window.__iv.report = function () {
+    var out = [], all = document.body ? document.body.getElementsByTagName('*') : [];
+    for (var i = 0; i < all.length && out.length < 40; i++) {
+      var el = all[i], cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      var big = r.width >= innerWidth * 0.6 && r.height >= innerHeight * 0.3;
+      var floating = isFloating(el, cs);
+      var positioned = (cs.position === 'absolute' && big && parseInt(cs.zIndex || '0', 10) > 0);
+      if (!floating && !positioned) continue;
+      var text = (el.innerText || '').trim().replace(/\s+/g, ' ');
+      out.push({
+        tag: el.tagName.toLowerCase(), id: el.id || undefined,
+        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 120) || undefined,
+        role: el.getAttribute('role') || undefined, ariaModal: el.getAttribute('aria-modal') || undefined,
+        pos: cs.position, z: cs.zIndex, display: cs.display,
+        rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
+        bg: cs.backgroundColor, hidden: el.hasAttribute(HIDE), video: !!el.querySelector('video'),
+        textLen: text.length, text: text.slice(0, 160),
+        html: el.outerHTML.replace(/\s+/g, ' ').slice(0, 300)
+      });
+    }
+    return JSON.stringify({ url: location.href.split('?')[0], vw: innerWidth, vh: innerHeight,
+      hiddenCount: window.__iv.hidden, bodyOverflow: getComputedStyle(document.body).overflowY, elements: out }, null, 1);
+  };
   schedule();
   document.addEventListener('DOMContentLoaded', schedule);
   window.addEventListener('load', schedule);

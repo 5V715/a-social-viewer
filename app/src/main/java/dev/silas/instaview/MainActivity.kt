@@ -210,6 +210,7 @@ class MainActivity : Activity() {
                 R.id.action_share -> currentPageUrl()?.let { share(it) }
                 R.id.action_browser -> currentPageUrl()?.let { openInOtherApp(it) }
                 R.id.action_link_settings -> openLinkSettings()
+                R.id.action_report -> reportOverlay()
                 else -> return@setOnMenuItemClickListener false
             }
             true
@@ -346,6 +347,27 @@ class MainActivity : Activity() {
             }
             useWideViewPort = desktopMode
             loadWithOverviewMode = desktopMode
+        }
+    }
+
+    /** Debug: collects the page's floating elements (see cleanup.js) and opens the share sheet. */
+    private fun reportOverlay() {
+        if (webView.url?.startsWith("http") != true) return
+        if (!filterOverlays) webView.evaluateJavascript(cleanupScript, null) // report needs the script loaded
+        webView.evaluateJavascript("window.__iv && window.__iv.report ? window.__iv.report() : null") { result ->
+            // evaluateJavascript returns the string JSON-encoded; decode one level.
+            val report = runCatching { org.json.JSONTokener(result).nextValue() as? String }.getOrNull()
+            if (report == null) {
+                toast(R.string.report_failed)
+                return@evaluateJavascript
+            }
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "InstaView overlay report")
+                .putExtra(Intent.EXTRA_TEXT, report)
+            startActivity(
+                Intent.createChooser(send, getString(R.string.action_report))
+                    .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java))),
+            )
         }
     }
 

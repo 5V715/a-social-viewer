@@ -64,6 +64,19 @@ const cases = {
     },
     hidden: ['#modal'], visible: ['#content'],
   },
+  'report lists floating elements with decisions': {
+    html: `<main>${FEED}</main><div id="modal" role="dialog" style="position:fixed;inset:30% 10%;background:#fff">Log in</div>
+      <nav id="nav" style="position:fixed;top:0;height:40px;width:100%">Home</nav>`,
+    after: async (p) => {
+      const rep = JSON.parse(await p.evaluate(() => window.__iv.report()));
+      const modal = rep.elements.find((e) => e.id === 'modal');
+      const nav = rep.elements.find((e) => e.id === 'nav');
+      assert.ok(modal && modal.hidden === true, 'modal reported as hidden');
+      assert.ok(nav && nav.hidden === false, 'nav reported as kept');
+      assert.ok(rep.hiddenCount >= 1);
+    },
+    hidden: ['#modal'], visible: ['#nav'],
+  },
   'late modal after scrolling (SPA)': {
     html: `<main id="m">${FEED}</main>`,
     after: async (p) => {
