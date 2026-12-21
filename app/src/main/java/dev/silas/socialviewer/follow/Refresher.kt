@@ -56,6 +56,32 @@ object RefreshPlan {
         return Plan(lanes, notes)
     }
 
+    /** Lane name for story checks via the viewer site (paused and limited like a network). */
+    const val STORIES = "Stories"
+
+    /**
+     * Instagram accounts whose stories to check: not checked within [maxAgeMs] (or all if [force] /
+     * [explicit]), least recently checked first, at most [AUTO_CAP_PER_NETWORK] on automatic runs.
+     */
+    fun storyLane(
+        accounts: List<Account>,
+        checkedAt: (String) -> Long,
+        explicit: Set<String>?,
+        force: Boolean,
+        now: Long,
+        maxAgeMs: Long,
+        coolingUntil: Long,
+        formatTime: (Long) -> String = { it.toString() },
+    ): Pair<List<String>, String?> {
+        val ig = accounts.filter { it.network == "Instagram" && !it.isPrivate }
+        val wanted = ig.filter { a -> if (explicit != null) a.key in explicit else force || now - checkedAt(a.key) > maxAgeMs }
+        if (wanted.isEmpty()) return emptyList<String>() to null
+        if (coolingUntil > now) return emptyList<String>() to "Story checks are paused until ${formatTime(coolingUntil)} (viewer site limit)."
+        val ordered = wanted.sortedBy { checkedAt(it.key) }.map { it.key }
+        if (explicit != null || force || ordered.size <= AUTO_CAP_PER_NETWORK) return ordered to null
+        return ordered.take(AUTO_CAP_PER_NETWORK) to "Stories: ${AUTO_CAP_PER_NETWORK} of ${ordered.size} accounts checked this time, the rest next time."
+    }
+
     /** Pause after a rate limit: 30 min, doubling with each one in a row, at most 6 h. */
     fun cooldownMs(strikes: Int): Long =
         ((30L * 60_000) shl (strikes - 1).coerceIn(0, 4)).coerceAtMost(6L * 3_600_000)
@@ -87,6 +113,14 @@ class Refresher(
         context.assets.open(name).bufferedReader().use { it.readText() }
     }
     private val prefs = context.getSharedPreferences("refresh", Context.MODE_PRIVATE)
+    private val viewer = dev.silas.socialviewer.StoryViewerPrefs(context)
+    private val storyScripts by lazy {
+        listOf("viewerfill.js", "viewerstories.js").joinToString("\n;") { name ->
+            context.assets.open(name).bufferedReader().use { it.readText() }
+        }
+    }
+    /** Unreadable viewer pages in a row this run; the story lane stops after a few. */
+    private var storyMisses = 0
     private val container = readerView.parent as? ViewGroup
     private val extraViews = mutableListOf<WebView>()
     /** One reading environment per parallel lane; the first uses the layout's WebView. */
@@ -117,6 +151,16 @@ class Refresher(
         notes.clear()
         notes += plan.notes
         total = plan.total
+        storyMisses = 0
+        if (viewer.storyChecksActive) {
+            val (lane, note) = RefreshPlan.storyLane(
+                store.accounts(), { store.stories(it).checkedAt }, keys?.toSet(), force, now, STORY_STALE_AFTER_MS,
+                prefs.getLong("until.${RefreshPlan.STORIES}", 0), ::clock,
+            )
+            if (lane.isNotEmpty()) pending[RefreshPlan.STORIES] = ArrayDeque(lane)
+            note?.let(notes::add)
+            total += lane.size
+        }
         done = 0
         generation++
         if (total == 0) {
@@ -160,9 +204,16 @@ class Refresher(
                 if (account == null) done++ // unfollowed meanwhile
             }
             if (queue.isEmpty()) pending.remove(network)
-            val source = account?.let { Sources.of(it.network) } ?: continue
+            if (account == null) continue
+            if (network == RefreshPlan.STORIES) {
+                val env = freeEnvs.removeFirst()
+                active[network] = account.key
+                checkStories(gen, env, account)
+                continue
+            }
+            val source = Sources.of(account.network) ?: continue
             val env = freeEnvs.removeFirst()
-            active[network] = account!!.key
+            active[network] = account.key
             fetch(gen, env, source, account)
         }
         listener.onRefreshProgress(done, total, active.values.mapNotNull(store::account))
@@ -186,16 +237,41 @@ class Refresher(
                     if (result.error == FetchError.RATE_LIMITED) coolDown(network)
                 }
             }
-            done++
-            active.remove(network)
-            freeEnvs.addLast(env)
-            if (pending.containsKey(network)) {
-                // Same site again: wait first. Other networks may use the free lane meanwhile.
-                waiting += network
-                main.postDelayed({ waiting -= network; pump(gen) }, PAUSE_SAME_NETWORK_MS)
-            }
-            pump(gen)
+            finishTask(gen, env, network)
         }
+    }
+
+    /** Stories via the viewer site: type the username in, read the result page. */
+    private fun checkStories(gen: Int, env: SourceEnv, account: Account) {
+        val lane = RefreshPlan.STORIES
+        env.reader.read(StorySource.request(viewer.address, account.handle, storyScripts)) { r ->
+            if (gen != generation) return@read
+            val check = StorySource.interpret(r.value, r.describe("viewer page"))
+            store.applyStories(account.key, check)
+            when (check.status) {
+                StoryCheck.Status.RATE_LIMITED -> coolDown(lane)
+                StoryCheck.Status.UNREADABLE -> if (++storyMisses >= MAX_STORY_MISSES) {
+                    val skipped = pending.remove(lane)?.size ?: 0
+                    total -= skipped
+                    notes += "Stories: the viewer site's page couldn't be read $MAX_STORY_MISSES times in a row, " +
+                        "stopped checking for now. Copy diagnostics on an Instagram account shows what it returned."
+                }
+                else -> storyMisses = 0
+            }
+            finishTask(gen, env, lane)
+        }
+    }
+
+    private fun finishTask(gen: Int, env: SourceEnv, lane: String) {
+        done++
+        active.remove(lane)
+        freeEnvs.addLast(env)
+        if (pending.containsKey(lane)) {
+            // Same site again: wait first. Other lanes may use the free reader meanwhile.
+            waiting += lane
+            main.postDelayed({ waiting -= lane; pump(gen) }, PAUSE_SAME_NETWORK_MS)
+        }
+        pump(gen)
     }
 
     private fun coolDown(network: String) {
@@ -221,7 +297,9 @@ class Refresher(
 
     companion object {
         const val STALE_AFTER_MS = 20 * 60 * 1000L
+        const val STORY_STALE_AFTER_MS = 15 * 60 * 1000L
         const val MAX_LANES = 3
+        private const val MAX_STORY_MISSES = 3
         private const val PAUSE_SAME_NETWORK_MS = 4_000L
     }
 }

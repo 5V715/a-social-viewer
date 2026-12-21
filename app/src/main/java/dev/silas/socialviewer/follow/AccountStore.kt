@@ -19,6 +19,7 @@ class AccountStore(private val file: File) {
 
     private val accounts = linkedMapOf<String, Account>()
     private val posts = mutableMapOf<String, MutableMap<String, Post>>() // account key → post id → post
+    private val stories = mutableMapOf<String, StoryState>()            // account key → last story check
     private val listeners = mutableListOf<() -> Unit>()
 
     init {
@@ -48,6 +49,43 @@ class AccountStore(private val file: File) {
     /** NEW posts of all accounts, or of one network's. */
     @Synchronized fun newCount(network: String? = null) = feed(network).count { it.isNew }
 
+    @Synchronized fun stories(key: String): StoryState = stories[key] ?: StoryState()
+
+    /** Accounts with current stories, those with unseen ones first, then by newest check. */
+    @Synchronized fun accountsWithStories(): List<Account> =
+        accounts.values.filter { stories[it.key]?.items?.isNotEmpty() == true }
+            .sortedWith(compareByDescending<Account> { stories[it.key]!!.hasNew }.thenByDescending { stories[it.key]!!.checkedAt })
+
+    @Synchronized fun newStoryCount(): Int = accounts.keys.count { stories[it]?.hasNew == true }
+
+    /** Stores a story check. A failed check keeps the previous items (they may still be current). */
+    fun applyStories(key: String, check: StoryCheck, now: Long = System.currentTimeMillis()) {
+        synchronized(this) {
+            if (key !in accounts) return
+            val old = stories[key] ?: StoryState()
+            val items = when (check.status) {
+                StoryCheck.Status.OK -> check.items
+                StoryCheck.Status.NONE, StoryCheck.Status.PRIVATE, StoryCheck.Status.NOT_FOUND -> emptyList()
+                else -> old.items
+            }
+            // Seen keys only need to remember what is still around.
+            val current = items.map { it.key }.toSet()
+            stories[key] = StoryState(items, now, check.status, old.seenKeys intersect current, check.diagnostics)
+            save()
+        }
+        notifyChanged()
+    }
+
+    fun markStoriesSeen(key: String) {
+        synchronized(this) {
+            val s = stories[key] ?: return
+            if (!s.hasNew) return
+            stories[key] = s.copy(seenKeys = s.items.map { it.key }.toSet())
+            save()
+        }
+        notifyChanged()
+    }
+
     /** Networks that have at least one followed account, in Sites order. */
     @Synchronized fun networks(): List<String> =
         Sites.ALL.map { it.name }.filter { n -> accounts.values.any { it.network == n } }
@@ -71,6 +109,7 @@ class AccountStore(private val file: File) {
         synchronized(this) {
             if (accounts.remove(key) == null) return
             posts.remove(key)
+            stories.remove(key)
             save()
         }
         notifyChanged()
@@ -201,6 +240,12 @@ class AccountStore(private val file: File) {
         root.optJSONArray("accounts")?.let { arr ->
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(::readAccount)?.let { accounts[it.key] = it }
         }
+        root.optJSONObject("stories")?.let { all ->
+            for (key in all.keys()) {
+                if (key !in accounts) continue
+                all.optJSONObject(key)?.let { stories[key] = readStories(it) }
+            }
+        }
         root.optJSONObject("posts")?.let { all ->
             for (key in all.keys()) {
                 val acc = accounts[key] ?: continue
@@ -216,6 +261,9 @@ class AccountStore(private val file: File) {
         val root = JSONObject()
         root.put("version", 3)
         root.put("accounts", JSONArray().apply { accounts.values.forEach { put(writeAccount(it)) } })
+        root.put("stories", JSONObject().apply {
+            for ((key, st) in stories) if (key in accounts) put(key, writeStories(st))
+        })
         root.put("posts", JSONObject().apply {
             for ((key, mine) in posts) if (key in accounts) put(key, JSONArray().apply { mine.values.forEach { put(writePost(it)) } })
         })
@@ -261,6 +309,25 @@ class AccountStore(private val file: File) {
         val url = o.str("url") ?: return null
         return Post(acc.network, acc.handle, id, url, o.long("takenAt"), o.str("thumb"), o.str("text"),
             o.optBoolean("video"), o.optBoolean("carousel"), o.optLong("firstSeen"), o.optBoolean("new"))
+    }
+
+    private fun writeStories(st: StoryState) = JSONObject().apply {
+        put("items", JSONArray().apply {
+            st.items.forEach { put(JSONObject().put("video", it.isVideo).put("url", it.url).putOpt("thumb", it.thumb)) }
+        })
+        put("checkedAt", st.checkedAt); putOpt("status", st.status?.name)
+        put("seen", JSONArray(st.seenKeys.toList())); putOpt("diagnostics", st.diagnostics)
+    }
+
+    private fun readStories(o: JSONObject): StoryState {
+        val items = o.optJSONArray("items")?.let { a ->
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { i ->
+                i.str("url")?.let { StoryMedia(i.optBoolean("video"), it, i.str("thumb")) }
+            }
+        }.orEmpty()
+        val seen = o.optJSONArray("seen")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+        return StoryState(items, o.optLong("checkedAt"), o.str("status")?.let { runCatching { StoryCheck.Status.valueOf(it) }.getOrNull() },
+            seen, o.str("diagnostics"))
     }
 
     private fun JSONObject.str(k: String) = if (has(k) && !isNull(k)) optString(k).takeIf { it.isNotEmpty() } else null

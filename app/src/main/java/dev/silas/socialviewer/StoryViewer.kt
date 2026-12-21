@@ -35,7 +35,16 @@ class StoryViewerPrefs(context: Context) {
 
     val host: String? get() = address.takeIf { StoryViewer.isValid(it) }?.let(StoryViewer::host)
 
+    /** Check followed Instagram accounts for stories during refreshes (via the viewer site). */
+    var checkDuringRefresh: Boolean
+        get() = prefs.getBoolean(KEY_CHECK, true)
+        set(value) = prefs.edit().putBoolean(KEY_CHECK, value).apply()
+
+    /** True if story checks can run: switched on and a usable viewer address is set. */
+    val storyChecksActive: Boolean get() = checkDuringRefresh && StoryViewer.isValid(address)
+
     private companion object {
         const val KEY = "address"
+        const val KEY_CHECK = "check_during_refresh"
     }
 }

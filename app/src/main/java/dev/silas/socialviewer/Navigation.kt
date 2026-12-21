@@ -40,7 +40,8 @@ object Navigation {
         val normal = activity.obtainStyledAttributes(intArrayOf(android.R.attr.textColorSecondary)).run {
             getColor(0, 0xFF808080.toInt()).also { recycle() }
         }
-        val newPosts = AccountStore.get(activity).newCount()
+        val store = AccountStore.get(activity)
+        val newPosts = store.newCount() + store.newStoryCount()
         following.text = if (newPosts > 0) activity.getString(R.string.nav_following_new, newPosts) else activity.getString(R.string.nav_following)
         for ((view, tab) in listOf(browse to Tab.BROWSE, following to Tab.FOLLOWING)) {
             val selected = tab == current
