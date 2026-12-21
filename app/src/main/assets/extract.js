@@ -1,5 +1,5 @@
 /*
- * InstaView post extraction for the new-post check / feed. Loaded into the hidden WebView, then
+ * A Social Viewer post extraction for the new-post check / feed. Loaded into the hidden WebView, then
  * called as __ivExtract(pattern). Returns the page's posts in page order as strings
  * "url\u001fthumbnail\u001ftime\u001ftext" (empty fields allowed). Also run by webtest/extract.test.mjs.
  */

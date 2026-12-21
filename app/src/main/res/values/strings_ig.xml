@@ -7,7 +7,7 @@
     <string name="ig_login">Log in to Instagram…</string>
     <string name="ig_logged_in">Logged in to Instagram ✓ (log out)</string>
     <string name="ig_logout">Log out</string>
-    <string name="ig_logout_confirm">Log out of Instagram inside InstaView? Stories will then open in the viewer site.</string>
+    <string name="ig_logout_confirm">Log out of Instagram inside A Social Viewer? Stories will then open in the viewer site.</string>
     <string name="ig_diagnostics">Copy diagnostics</string>
     <string name="ig_empty_no_accounts">You don\'t follow anyone yet.\n\nTap + and enter an Instagram username, or open a profile and choose ⋮ → Follow.</string>
     <string name="ig_empty_feed">No posts loaded yet.\n\nThey appear while this screen refreshes your accounts. The Accounts tab shows how each one is doing.</string>
@@ -31,9 +31,9 @@
     <string name="ig_stories_none">@%1$s has no current stories.</string>
     <string name="ig_stories_failed">Couldn\'t load stories: %1$s</string>
     <string name="follow_login">Log in to a network… (optional)</string>
-    <string name="follow_login_title">Log in inside InstaView (optional)</string>
+    <string name="follow_login_title">Log in inside A Social Viewer (optional)</string>
     <string name="follow_logged_in_as">%1$s ✓ logged in (tap to log out)</string>
-    <string name="follow_logout_confirm">Log out of %1$s inside InstaView?</string>
+    <string name="follow_logout_confirm">Log out of %1$s inside A Social Viewer?</string>
     <string name="follow_all">All</string>
     <string name="follow_empty_no_accounts">You don\'t follow anyone yet.\n\nTap + to add an account on any network, or open a profile and choose ⋮ → Follow.</string>
     <string name="follow_banner_refreshing">Refreshed %1$d of %2$d · now: %3$s</string>

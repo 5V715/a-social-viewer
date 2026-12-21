@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.InstaView" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.SocialViewer" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">#FFFFFF</item>
         <item name="android:colorAccent">#E1306C</item>
         <item name="android:statusBarColor">#FFFFFF</item>

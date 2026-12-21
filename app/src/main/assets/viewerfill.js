@@ -1,5 +1,5 @@
 /*
- * InstaView story viewer helper: types a username into a viewer site's search box and submits it.
+ * A Social Viewer story viewer helper: types a username into a viewer site's search box and submits it.
  * Called as __ivFill("username") from the app, repeatedly until it returns "submitted" (sites render
  * their form late). Generic on purpose: viewer sites change often and none is hard-coded.
  */

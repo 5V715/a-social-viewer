@@ -1,5 +1,5 @@
 /*
- * InstaView anti-tracking shim. Injected into every page, always (independent of the overlay filter).
+ * A Social Viewer anti-tracking shim. Injected into every page, always (independent of the overlay filter).
  * Network-level blocking happens in the app; this covers what only the page can do.
  */
 (function () {

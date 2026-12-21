@@ -1,5 +1,5 @@
 /*
- * InstaView "Report page structure" debug action: a compact summary of a page's forms, inputs,
+ * A Social Viewer "Report page structure" debug action: a compact summary of a page's forms, inputs,
  * buttons, media and link patterns, so support for a site (e.g. a story viewer) can be built without
  * guessing. Values typed into inputs and cookies are never included.
  */
