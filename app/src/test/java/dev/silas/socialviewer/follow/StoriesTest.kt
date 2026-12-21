@@ -66,6 +66,16 @@ class StoriesTest {
     }
 
     @Test
+    fun `diagnostics carry the page structure only when no stories were found`() {
+        val structure = JSONObject().put("url", "https://viewer.example/").put("headings", JSONArray(listOf("Posts", "Highlights")))
+        val empty = JSONObject(page(emptyList())).put("structure", structure).toString()
+        assertTrue(StorySource.interpret(empty, "p").diagnostics.contains("viewer page structure: {"))
+        assertTrue(StorySource.interpret(empty, "p").diagnostics.contains("Highlights"))
+        val found = JSONObject(page(listOf(item("image", "https://cdn.v/s.jpg", "Stories")))).put("structure", structure).toString()
+        assertFalse(StorySource.interpret(found, "p").diagnostics.contains("viewer page structure"))
+    }
+
+    @Test
     fun `stable keys ignore signatures and unwrap proxies`() {
         assertEquals("cdn.v/s1.mp4", StorySource.stableKey("https://cdn.v/s1.mp4?sig=1&exp=2"))
         assertEquals(StorySource.stableKey("https://cdn.v/s1.mp4?sig=1"), StorySource.stableKey("https://cdn.v/s1.mp4?sig=9"))

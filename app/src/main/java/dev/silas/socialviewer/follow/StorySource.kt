@@ -28,7 +28,10 @@ object StorySource {
         val user = JSONObject.quote(handle.removePrefix("@"))
         return PageReader.Request(
             url = StoryViewer.urlFor(address, handle),
-            script = "$scripts\n;JSON.stringify(window.__ivViewerStories($user, $needsSearch))",
+            // The page's structure rides along, so diagnostics can show it when no stories were found.
+            script = "$scripts\n;(function(){ var r = window.__ivViewerStories($user, $needsSearch); " +
+                "try { r.structure = window.__ivPageReport ? JSON.parse(window.__ivPageReport()) : null; } catch (e) {} " +
+                "return JSON.stringify(r); })()",
             isDone = ::settled,
             firstPollMs = 2_500,
             maxPolls = 20,
@@ -50,7 +53,10 @@ object StorySource {
         val sections = o.optJSONArray("sections")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
         val diag = pageDiag + "\nviewer: search=${o.optString("filled")} · stories tab=${o.optString("tab").ifEmpty { "-" }} · " +
             "media on page=$all · stories=${items.size} · headings=${sections.joinToString(" | ").ifEmpty { "-" }}" +
-            " · none=${o.optBoolean("none")} private=${o.optBoolean("priv")} missing=${o.optBoolean("missing")} limited=${o.optBoolean("limited")}"
+            " · none=${o.optBoolean("none")} private=${o.optBoolean("priv")} missing=${o.optBoolean("missing")} limited=${o.optBoolean("limited")}" +
+            // Without stories, include the result page's structure (forms, headings, media hosts, repeated cards),
+            // so the reading can be fitted to the real page.
+            (if (items.isEmpty()) o.optJSONObject("structure")?.let { "\nviewer page structure: " + it.toString().take(6000) }.orEmpty() else "")
         val status = when {
             items.isNotEmpty() -> StoryCheck.Status.OK
             o.optBoolean("limited") -> StoryCheck.Status.RATE_LIMITED
