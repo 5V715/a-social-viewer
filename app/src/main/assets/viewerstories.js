@@ -18,17 +18,32 @@ window.__ivViewerStories = function (username, fill) {
     return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
   }
 
-  // Click the "Stories" tab once if a tab bar exists and it isn't active.
-  if (!window.__ivStoryTab) {
+  // The "Stories" tab, if the page has a tab bar. Re-checked on every poll: it is clicked (at most 3 times,
+  // 1.5 s apart) until it is the active one, because many viewers show "Posts" first and render the tabs
+  // only after the search. Media count as stories only once the tab is really active.
+  function findTab() {
     var tabs = document.querySelectorAll('[role="tab"],button,a,li,span');
     for (var i = 0; i < tabs.length; i++) {
       var t = tabs[i];
       if (t.children.length > 2 || !STORIES.test(own(t)) || !visible(t)) continue;
-      var active = t.getAttribute('aria-selected') === 'true' || /\b(active|selected|current)\b/i.test(t.className || '');
-      var isTab = t.getAttribute('role') === 'tab' || /tab/i.test((t.className || '') + ' ' + ((t.parentElement && t.parentElement.className) || ''));
-      if (isTab && !active) { t.click(); window.__ivStoryTab = 'clicked'; }
-      else window.__ivStoryTab = isTab ? 'active' : 'heading';
-      break;
+      return t;
+    }
+    return null;
+  }
+  function isActive(t) {
+    return t.getAttribute('aria-selected') === 'true' || t.getAttribute('aria-current') === 'true' ||
+      /(^|[\s_-])(active|selected|current)\b/i.test(t.className || '');
+  }
+  var tabEl = findTab(), tab = '';
+  if (tabEl) {
+    var isTab = tabEl.getAttribute('role') === 'tab' ||
+      /tab/i.test((tabEl.className || '') + ' ' + ((tabEl.parentElement && tabEl.parentElement.className) || ''));
+    if (!isTab) tab = 'heading';
+    else if (isActive(tabEl)) tab = 'active';
+    else {
+      var st = window.__ivStoryTab || (window.__ivStoryTab = { clicks: 0, at: 0 });
+      if (st.clicks < 3 && Date.now() - st.at > 1500) { tabEl.click(); st.clicks++; st.at = Date.now(); }
+      tab = 'clicked';
     }
   }
 
@@ -66,9 +81,63 @@ window.__ivViewerStories = function (username, fill) {
     items.push({ type: type, src: src, thumb: thumb ? abs(thumb) : '', dl: downloadLink(el), section: sectionOf(el) });
   }
 
+  var DL_TEXT = /^(download|herunterladen|save|speichern|download (video|photo|image|story|hd))$/i;
+  var anchors = Array.prototype.filter.call(document.querySelectorAll('a[href]'), function (a) {
+    return a.href.indexOf('javascript:') !== 0 && visible(a) && (a.hasAttribute('download') || DL_TEXT.test(own(a)));
+  });
+  function dlCount(n) { var c = 0; for (var i = 0; i < anchors.length; i++) if (n.contains(anchors[i])) c++; return c; }
+  /** The card around a download button: the largest ancestor holding media and no other download button. */
+  function cardOf(a) {
+    var card = null;
+    for (var n = a.parentElement; n && n !== document.body; n = n.parentElement) {
+      if (dlCount(n) > 1 || (card && n.querySelector('form,h1,h2'))) break;
+      if (n.querySelector('img,video')) card = n;
+      if (card && n.tagName === 'LI') break;
+    }
+    return card;
+  }
+  function round(img) {
+    var r = img.getBoundingClientRect(), rad = getComputedStyle(img).borderTopLeftRadius || '0';
+    var radius = rad.indexOf('%') > 0 ? parseFloat(rad) / 100 * r.width : (parseFloat(rad) || 0);
+    return r.width > 0 && radius >= r.width * 0.4;
+  }
+  function decoded(u) { try { return decodeURIComponent(u); } catch (e) { return u; } }
+
+  var cards = [];
+  anchors.forEach(function (a) {
+    var card = cardOf(a);
+    if (!card || cards.indexOf(card) >= 0) return;
+    cards.push(card);
+    var vid = card.querySelector('video'), best = null, area = 0;
+    Array.prototype.forEach.call(card.querySelectorAll('img'), function (img) {
+      var r = img.getBoundingClientRect(), ar = Math.max(r.width * r.height, (img.naturalWidth || 0) * (img.naturalHeight || 0));
+      if (!round(img) && ar > area) { best = img; area = ar; }
+    });
+    var preview = vid ? (vid.getAttribute('poster') || '') : best ? (best.currentSrc || best.getAttribute('src') || best.getAttribute('data-src') || '') : '';
+    var classes = (card.className || '') + ' ' + Array.prototype.map.call(card.querySelectorAll('[class]'), function (e) { return e.className; }).join(' ');
+    var isVideo = !!vid || /\.(mp4|m3u8|mov)\b|[?&](type|kind|ext)=(video|mp4)\b|\/video\//i.test(decoded(a.href)) ||
+      /(^|[\s_-])(video|play|player)([\s_-]|$)/i.test(classes) || /^download (video|hd)$/i.test(own(a));
+    var src = vid ? (vid.currentSrc || vid.getAttribute('src') || '') : '';
+    var dl = abs(a.href);
+    // A video's preview is just a picture: play the download link. Images show the preview (it renders
+    // without the download's attachment headers); the download link stays as fallback.
+    if (isVideo && (!src || src.indexOf('blob:') === 0)) src = dl;
+    if (!isVideo) src = preview || dl;
+    src = abs(src);
+    if (!src || seen[src]) return;
+    seen[src] = 1;
+    items.push({ type: isVideo ? 'video' : 'image', src: src, thumb: preview ? abs(preview) : '', dl: dl,
+      section: tab === 'active' ? 'Stories' : sectionOf(card), card: 1 });
+  });
+
+  // Without result cards: loose media on the page (videos, large images), grouped by section.
+  // Pages that use result cards: loose media only count with an explicit section label (see StorySource).
+  if (cards.length) window.__ivCardsSeen = true;
+  function inCard(el) { for (var i = 0; i < cards.length; i++) if (cards[i].contains(el)) return true; return false; }
   var videos = document.querySelectorAll('video');
   for (var v = 0; v < videos.length; v++) {
     var vid = videos[v], source = vid.querySelector('source');
+    if (inCard(vid)) continue;
     add('video', vid.currentSrc || vid.getAttribute('src') || (source && source.getAttribute('src')), vid.getAttribute('poster'), vid);
   }
   var imgs = document.images;
@@ -79,16 +148,18 @@ window.__ivViewerStories = function (username, fill) {
     var rad = getComputedStyle(img).borderTopLeftRadius || '0';
     var radius = rad.indexOf('%') > 0 ? parseFloat(rad) / 100 * r.width : (parseFloat(rad) || 0);
     if (r.width > 0 && radius >= r.width * 0.4) continue;             // round profile picture
-    if (img.closest('video')) continue;
+    if (img.closest('video') || inCard(img)) continue;
     add('image', img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src'), '', img);
   }
 
   var body = own(document.body || document.documentElement).slice(0, 20000);
   return {
     filled: filled,
-    tab: window.__ivStoryTab || '',
+    tab: tab,
+    cards: !!window.__ivCardsSeen,
     items: items.slice(0, 60),
-    none: /no (active |current |new )?stor(y|ies)|(hasn'?t|has not|did not|didn'?t) (posted |shared )?(any )?stor|keine (aktuellen |neuen )?stor|0 stor(y|ies)/i.test(body),
+    // While the Stories tab is still being switched to, the page's "none" text may belong to another tab.
+    none: tab !== 'clicked' && /no (active |current |new )?stor(y|ies)|(hasn'?t|has not|did not|didn'?t) (posted |shared )?(any )?stor|keine (aktuellen |neuen )?stor|0 stor(y|ies)/i.test(body),
     priv: /(this )?account is private|private account|privates? konto|konto ist privat/i.test(body),
     missing: /user (was )?not found|no (such )?(user|account)|account (does not|doesn'?t) exist|nutzer nicht gefunden|kein konto/i.test(body),
     limited: /too many requests|rate limit|try again later|captcha|verify you are human|später erneut/i.test(body),

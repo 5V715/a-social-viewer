@@ -81,7 +81,65 @@ await t('clicks the Stories tab once and reads its panel', tabs, async (page, re
   const r2 = await read(false);
   const stories = r2.items.filter((i) => /stor/i.test(i.section)).map((i) => i.src);
   assert.deepEqual(stories, ['https://cdn.viewer.example/s1.jpg', 'https://cdn.viewer.example/s2.jpg']);
-  assert.equal((await read(false)).tab, 'clicked', 'not clicked again');
+  assert.equal(r2.tab, 'active');
+  assert.equal((await read(false)).tab, 'active', 'not clicked again');
+});
+
+// Layout C: storiesig.info as reported from the app (Dec 2026): search form; after the search a tab bar
+// POSTS | STORIES | HIGHLIGHTS | REELS with POSTS active; each tab shows ul.profile-media-list cards with a
+// preview <img> and a.download-btn → media.storiesig.info/get?…; no <video>; big feature images below.
+const enc = (u) => encodeURIComponent(u);
+const card = (preview, media) => `<li class="profile-media-list__item"><div class="media-content"><img src="https://media.storiesig.info/get?uri=${enc(preview)}" width="120" height="200"></div>` +
+  `<a class="download-btn button button--filled button__download" href="https://media.storiesig.info/get?__sig=abc&uri=${enc(media)}">Download</a></li>`;
+const storiesig = `<!doctype html><body>
+  <nav><a class="nav-link" href="https://storiesig.info/en8mm/story-downloader/">Instagram Story Downloader</a></nav>
+  <h1>Instagram Story Viewer — Watch Stories Anonymously for Free</h1>
+  <form class="search-form" method="get"><input type="text" class="search search-form__input" placeholder="@username or link"><button type="submit" class="search-form__button">Search</button></form>
+  <div id="out"></div>
+  <section class="features"><div class="feature"><img src="https://storiesig.info/img/feature1.jpg" width="600" height="400"><a class="feature__title-link" href="https://storiesig.info/en/reels/">Reels Viewer</a></div></section>
+  <script>
+    var lists = {
+      POSTS: '${card('https://cdn.ig/p1.jpg', 'https://cdn.ig/p1.jpg')}${card('https://cdn.ig/p2.jpg', 'https://cdn.ig/p2.jpg')}',
+      STORIES: '${card('https://cdn.ig/s1.jpg', 'https://cdn.ig/s1.mp4')}${card('https://cdn.ig/s2.jpg', 'https://cdn.ig/s2.jpg')}${card('https://cdn.ig/s3.jpg', 'https://cdn.ig/s3.mp4')}',
+    };
+    function show(name) {
+      document.querySelectorAll('.tabs-component__button').forEach(function (b) {
+        b.className = 'tabs-component__button' + (b.textContent === name ? ' tabs-component__button--active' : '');
+      });
+      document.getElementById('list').innerHTML = '';
+      setTimeout(function () { document.getElementById('list').innerHTML = lists[name] || ''; }, 200);
+    }
+    document.querySelector('.search-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      setTimeout(function () {
+        document.getElementById('out').innerHTML = '<div class="output-component"><div class="output-profile"><img src="https://media.storiesig.info/get?uri=${enc('https://cdn.ig/avatar.jpg')}" width="150" height="150" style="border-radius:50%"><b>tagesschau</b></div>' +
+          '<div class="tabs-component">' + ['POSTS', 'STORIES', 'HIGHLIGHTS', 'REELS'].map(function (n) { return '<button type="button" class="tabs-component__button">' + n + '</button>'; }).join('') + '</div>' +
+          '<ul class="profile-media-list" id="list"></ul></div>';
+        document.querySelectorAll('.tabs-component__button').forEach(function (b) { b.onclick = function () { show(b.textContent); }; });
+        show('POSTS');
+      }, 300);
+    });
+  </script></body>`;
+
+await t('storiesig.info: switches to STORIES, reads one story per card, ignores posts and feature images', storiesig, async (page, read) => {
+  const first = await read();
+  assert.equal(first.filled, 'submitted');
+  await page.waitForTimeout(700);
+  const r1 = await read();                   // results with POSTS active: tab gets clicked, nothing counted as stories
+  assert.equal(r1.tab, 'clicked');
+  assert.ok(!r1.items.some((i) => i.section === 'Stories'), 'posts are not stories');
+  assert.equal(r1.none, false);
+  await page.waitForTimeout(400);
+  const r = await read();
+  assert.equal(r.tab, 'active');
+  assert.deepEqual(r.items.filter((i) => i.card).map((i) => [i.type, i.section, decodeURIComponent(i.src).split('uri=')[1]]), [
+    ['video', 'Stories', 'https://cdn.ig/s1.mp4'],
+    ['image', 'Stories', 'https://cdn.ig/s2.jpg'],
+    ['video', 'Stories', 'https://cdn.ig/s3.mp4'],
+  ]);
+  assert.ok(r.items[0].thumb.includes(enc('https://cdn.ig/s1.jpg')), 'video keeps its preview as thumbnail');
+  assert.ok(!r.items.some((i) => i.section === 'Stories' && /feature|avatar/.test(i.src)), 'no feature images or avatar');
+  assert.equal(r.cards, true);
 });
 
 await t('recognises "no stories", private and not found', `<body><h2>Stories</h2><p>pascalweick has no active stories right now.</p></body>`, async (page, read) => {

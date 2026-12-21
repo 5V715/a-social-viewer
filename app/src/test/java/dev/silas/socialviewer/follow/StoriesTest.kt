@@ -40,7 +40,7 @@ class StoriesTest {
     @Test
     fun `unlabelled media count as stories only when the Stories tab is active`() {
         val media = listOf(item("image", "https://cdn.v/a.jpg", ""), item("image", "https://cdn.v/b.jpg", ""))
-        assertEquals(2, StorySource.interpret(page(media, tab = "clicked"), "p").items.size)
+        assertEquals(0, StorySource.interpret(page(media, tab = "clicked"), "p").items.size)
         assertEquals(2, StorySource.interpret(page(media, tab = "active"), "p").items.size)
         val unsure = StorySource.interpret(page(media, tab = ""), "p")
         assertEquals(StoryCheck.Status.UNREADABLE, unsure.status)
@@ -73,6 +73,32 @@ class StoriesTest {
         assertTrue(StorySource.interpret(empty, "p").diagnostics.contains("Highlights"))
         val found = JSONObject(page(listOf(item("image", "https://cdn.v/s.jpg", "Stories")))).put("structure", structure).toString()
         assertFalse(StorySource.interpret(found, "p").diagnostics.contains("viewer page structure"))
+    }
+
+    @Test
+    fun `storiesig cards - only cards count, video plays the download link, ids from the inner link`() {
+        fun get(u: String) = "https://media.storiesig.info/get?__sig=x&uri=" + java.net.URLEncoder.encode(u, "UTF-8")
+        fun card(type: String, src: String, thumb: String) = item(type, src, "Stories", dl = src, thumb = thumb).put("card", 1)
+        val v = JSONObject(page(listOf(
+            card("video", get("https://cdn.ig/s1.mp4"), get("https://cdn.ig/s1.jpg")),
+            card("image", get("https://cdn.ig/s2.jpg"), get("https://cdn.ig/s2.jpg")),
+            item("image", "https://storiesig.info/img/feature1.jpg", ""),
+        ), tab = "active")).put("cards", true).toString()
+        val c = StorySource.interpret(v, "p")
+        assertEquals(StoryCheck.Status.OK, c.status)
+        assertEquals(listOf(true, false), c.items.map { it.isVideo })
+        assertEquals(listOf("cdn.ig/s1.mp4", "cdn.ig/s2.jpg"), c.items.map { it.key })
+        // Stories tab active but no story cards (posts only seen earlier): loose feature images are not stories.
+        val empty = JSONObject(page(listOf(item("image", "https://storiesig.info/img/feature1.jpg", "")), tab = "active"))
+            .put("cards", true).toString()
+        assertEquals(0, StorySource.interpret(empty, "p").items.size)
+        assertFalse(StorySource.settled(empty))
+    }
+
+    @Test
+    fun `generic download endpoints keep their query as identity`() {
+        assertTrue(StorySource.stableKey("https://v.example/get?id=1&sig=a") != StorySource.stableKey("https://v.example/get?id=2&sig=a"))
+        assertEquals(StorySource.stableKey("https://v.example/get?id=1&sig=a"), StorySource.stableKey("https://v.example/get?sig=b&id=1"))
     }
 
     @Test

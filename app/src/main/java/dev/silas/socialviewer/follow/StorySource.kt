@@ -8,7 +8,7 @@ import java.net.URLDecoder
 /** One story item read from the viewer site. */
 data class StoryMedia(val isVideo: Boolean, val url: String, val thumb: String?) {
     /** Stable identity across checks (viewer links are often signed or proxied and change). */
-    val key: String get() = StorySource.stableKey(url)
+    val key: String get() = StorySource.identity(url, thumb)
 }
 
 /** Result of checking one account's stories. */
@@ -69,16 +69,19 @@ object StorySource {
     }
 
     /**
-     * Media in a section labelled "Stories". If the page labels nothing at all but the Stories tab was
-     * active or clicked, everything shown is taken as stories.
+     * Media in a section labelled "Stories" (the page script labels result cards "Stories" while that tab
+     * is active). If nothing is labelled but the Stories tab is active, everything shown is taken as stories.
      */
     private fun storyItems(o: JSONObject): List<StoryMedia> {
         val arr = o.optJSONArray("items") ?: return emptyList()
         val all = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
         val labelled = all.filter { STORIES.containsMatchIn(it.optString("section")) }
         val chosen = labelled.ifEmpty {
-            val unlabelled = all.all { it.optString("section").isEmpty() }
-            if (unlabelled && o.optString("tab") in setOf("clicked", "active")) all else emptyList()
+            // On pages with result cards, loose media (feature images, banners) never count.
+            val candidates = if (o.optBoolean("cards")) all.filter { it.optInt("card") == 1 } else all
+            val unlabelled = candidates.all { it.optString("section").isEmpty() }
+            // Only once the Stories tab is really active: right after the click the page may still show posts.
+            if (unlabelled && o.optString("tab") == "active") candidates else emptyList()
         }
         return chosen.mapNotNull { m ->
             val url = SourceSupport.https(m.optString("src").takeIf { it.isNotEmpty() })
@@ -93,12 +96,38 @@ object StorySource {
      * Viewer links are often signed (`?sig=…`) or proxied (`/proxy?url=<Instagram CDN link>`): identity is
      * the inner link's host + path if there is one, else host + path.
      */
+    /**
+     * Identity of a story item: the Instagram link inside the media or preview link if there is one;
+     * a viewer's generic download endpoint (`/get?…`) keeps its query, since that is what tells items apart.
+     */
+    fun identity(url: String, thumb: String?): String {
+        inner(url)?.let { return key(it) }
+        thumb?.let { inner(it) }?.let { return key(it) }
+        return stableKey(url)
+    }
+
+    private fun inner(url: String): URI? {
+        val uri = try { URI(url) } catch (_: Exception) { return null }
+        return uri.rawQuery?.split('&')?.map { it.substringAfter('=', "") }
+            ?.map { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+            ?.firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+            ?.let { runCatching { URI(it) }.getOrNull() }
+    }
+
+    private fun key(u: URI) = u.host.orEmpty() + u.rawPath.orEmpty()
+
+    private val VOLATILE = Regex("^(_?_?sig|signature|token|exp|expires|ts|t|oh|oe|_nc_.*)$", RegexOption.IGNORE_CASE)
+
     fun stableKey(url: String): String {
         val uri = try { URI(url) } catch (_: Exception) { return url }
         val inner = uri.rawQuery?.split('&')?.map { it.substringAfter('=', "") }
             ?.map { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
             ?.firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
         val target = inner?.let { runCatching { URI(it) }.getOrNull() } ?: uri
-        return (target.host.orEmpty() + target.rawPath.orEmpty()).ifEmpty { url }
+        val base = (target.host.orEmpty() + target.rawPath.orEmpty()).ifEmpty { return url }
+        // A file-like path identifies the item; a generic endpoint ("/get") needs its (non-signature) query.
+        if (inner != null || target.rawPath.orEmpty().substringAfterLast('/').contains('.')) return base
+        val query = target.rawQuery?.split('&')?.filter { !VOLATILE.matches(it.substringBefore('=')) }?.sorted()?.joinToString("&")
+        return if (query.isNullOrEmpty()) base else "$base?$query"
     }
 }
