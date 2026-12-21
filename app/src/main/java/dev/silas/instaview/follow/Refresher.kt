@@ -30,7 +30,9 @@ class Refresher(
         reader = reader,
         io = io,
         main = main,
-        extractJs = context.assets.open("extract.js").bufferedReader().use { it.readText() },
+        pageJs = listOf("extract.js", "page.js").joinToString("\n;") { name ->
+            context.assets.open(name).bufferedReader().use { it.readText() }
+        },
     )
     private val queue = ArrayDeque<String>()
     private val notes = mutableListOf<String>()

@@ -1,8 +1,8 @@
 package dev.silas.instaview.follow
 
 import dev.silas.instaview.ig.IgParser
+import dev.silas.instaview.ig.IgProfile
 import dev.silas.instaview.ig.IgClient
-import dev.silas.instaview.ig.IgError
 import dev.silas.instaview.follow.SourceSupport.https
 import dev.silas.instaview.follow.SourceSupport.site
 import org.json.JSONArray
@@ -23,77 +23,118 @@ object Sources {
 // --- Instagram -------------------------------------------------------------------------------------
 
 /**
- * Loads the profile page in the hidden WebView and, from inside that page, requests the profile JSON
- * Instagram's web app uses (same origin, Instagram's own cookies, real browser). Also reads what the
- * page loaded itself and its post links. A login inside InstaView applies automatically.
+ * Reads a public Instagram profile without an account, in up to two steps:
+ *  1. The profile page in the hidden WebView: the posts the page loads itself (assets/capture.js),
+ *     its post links, name/picture/counts from its meta tags. Also asks for the profile JSON from
+ *     inside the page (works when logged in inside InstaView; logged out Instagram answers 404).
+ *  2. If that shows no posts: Instagram's public embed version of the profile (made for other
+ *     websites, rendered on the server).
  */
 object InstagramSource : Source {
     override val network = "Instagram"
 
     override fun fetch(handle: String, env: SourceEnv, done: (FetchResult) -> Unit) {
-        val req = PageReader.Request(
+        val page = PageReader.Request(
             url = "https://www.instagram.com/$handle/",
-            script = script(env.extractJs, handle),
-            isDone = { it != null && !it.contains("\"res\":null") },
+            script = script(env.pageJs, handle),
+            isDone = ::hasPosts,
+            firstPollMs = 3_000,
+            maxPolls = 12,
         )
-        env.reader.read(req) { r -> done(interpret(r.value, handle, r.describe("profile page"), r.loginWall)) }
+        env.reader.read(page) { r ->
+            val first = interpret(r.value, handle, r.describe("profile page"), r.loginWall)
+            val settled = when (first) {
+                is FetchResult.Ok -> first.profile.posts.isNotEmpty() || first.profile.isPrivate
+                is FetchResult.Fail -> first.error == FetchError.NOT_FOUND
+            }
+            if (settled) return@read done(first)
+            val embed = PageReader.Request(
+                url = "https://www.instagram.com/$handle/embed/",
+                script = embedScript(env.pageJs),
+                isDone = ::hasPosts,
+                maxPolls = 8,
+            )
+            env.reader.read(embed) { e -> done(mergeEmbed(first, e.value, handle, e.describe("embed page"))) }
+        }
     }
 
-    fun script(extractJs: String, handle: String): String {
-        val user = JSONObject.quote(handle)
-        val start = "if (!window.__ivIgReq) { window.__ivIgReq = 1; try { " +
-            "var m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/); " +
-            "fetch('/api/v1/users/web_profile_info/?username=' + encodeURIComponent($user), { credentials: 'include', " +
-            "headers: { 'x-ig-app-id': '${IgClient.WEB_APP_ID}', 'x-csrftoken': m ? m[1] : '', 'x-requested-with': 'XMLHttpRequest', 'accept': '*/*' } })" +
-            ".then(function (r) { return r.text().then(function (t) { window.__ivIgRes = { status: r.status, body: t.slice(0, 3000000) }; }); })" +
-            ".catch(function (e) { window.__ivIgRes = { status: 0, body: String(e) }; }); " +
-            "} catch (e) { window.__ivIgRes = { status: 0, body: String(e) }; } }"
-        return SourceSupport.pageScript(extractJs, site(network), "res: (function(){ $start; return window.__ivIgRes || null; })()")
-    }
+    private fun hasPosts(value: String?) = value != null && (value.contains("\"cap\":[\"") || value.contains("\"links\":[\""))
 
-    /** Pure: turns the page script's result into a fetch result. */
+    /** Profile page: see `__ivIgProfile` in assets/page.js. */
+    fun script(pageJs: String, handle: String): String = SourceSupport.pageScript(
+        pageJs, site(network).postPattern,
+        "window.__ivIgProfile(${JSONObject.quote(handle)}, ${JSONObject.quote(IgClient.WEB_APP_ID)})",
+    )
+
+    /** Embed page: see `__ivIgEmbed` in assets/page.js. */
+    fun embedScript(pageJs: String): String =
+        SourceSupport.pageScript(pageJs, site(network).postPattern, "window.__ivIgEmbed()")
+
+    /** Pure: what the profile page told us. May be an Ok without posts; [fetch] then tries the embed page. */
     fun interpret(value: String?, handle: String, pageDiag: String, loginWall: Boolean): FetchResult {
         val o = SourceSupport.parseObject(value)
-        val res = o?.optJSONObject("res")
+            ?: return FetchResult.Fail(FetchError.NETWORK, FetchResult.messageFor(FetchError.NETWORK), pageDiag)
+        val res = o.optJSONObject("res")
         val status = res?.optInt("status", 0) ?: -1
         val body = res?.optString("body").orEmpty()
-        val pagePosts = SourceSupport.postsFromPage(site(network), handle, o?.optJSONArray("links"), o?.optJSONArray("cap"))
-        val diag = pageDiag + "\nprofile JSON (in page): " +
-            (if (res == null) "no answer" else "HTTP $status · ${body.length} chars · " + body.take(300).replace(Regex("\\s+"), " ")) +
+        val og = o.optJSONObject("og")
+        val text = o.optJSONObject("text")
+        val pagePosts = SourceSupport.postsFromPage(site(network), handle, o.optJSONArray("links"), o.optJSONArray("cap"))
+        @Suppress("UNCHECKED_CAST")
+        val api = (if (status == 200) IgParser.parseProfile(body, handle) else null) as? IgParser.Parsed.Ok<IgProfile>
+        val apiPosts = api?.value?.posts.orEmpty().map {
+            PostData(it.shortcode, "https://www.instagram.com/p/${it.shortcode}/", it.takenAt, it.thumbUrl, it.caption, it.isVideo, it.isCarousel)
+        }
+        val posts = apiPosts.ifEmpty { pagePosts }
+
+        val ogTitle = og?.optString("title").orEmpty()
+        val ogDescription = og?.optString("description").orEmpty()
+        val ogName = Regex("^(.*?)\\s*\\(@").find(ogTitle)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+        fun ogCount(vararg words: String) = words.firstNotNullOfOrNull { w ->
+            Regex("([\\d.,]+\\s*(?:[KkMm]|Mio\\.?|Tsd\\.?)?)\\s+$w\\b").find(ogDescription)?.groupValues?.get(1)?.let(SourceSupport::parseCount)
+        }
+        val profile = Profile(
+            displayName = api?.value?.fullName ?: ogName,
+            avatarUrl = api?.value?.avatarUrl ?: https(og?.optString("image")),
+            bio = api?.value?.bio,
+            followers = api?.value?.followers ?: ogCount("Followers", "Follower"),
+            postCount = api?.value?.postCount ?: ogCount("Posts", "Beiträge"),
+            isPrivate = api?.value?.isPrivate == true || text?.optBoolean("priv") == true,
+            networkId = api?.value?.userId ?: o.optString("uid").takeIf { it.isNotEmpty() },
+            posts = posts,
+        )
+        val diag = pageDiag + "\n" + SourceSupport.pageFacts(o) +
+            "\nprofile JSON (in page): " + (if (res == null) "no answer" else "HTTP $status · ${body.length} chars · " + body.take(120).replace(Regex("\\s+"), " ")) +
+            "\nmeta: name=${ogName ?: "-"} · picture=${profile.avatarUrl != null} · id=${profile.networkId ?: "-"} · cookie prompt=${o.optString("consent").ifEmpty { "-" }}" +
             "\npage data: " + SourceSupport.summary(pagePosts)
 
-        val parsed = if (status == 200) IgParser.parseProfile(body, handle) else null
-        if (parsed is IgParser.Parsed.Ok) {
-            val p = parsed.value
-            val jsonPosts = p.posts.map {
-                PostData(it.shortcode, "https://www.instagram.com/p/${it.shortcode}/", it.takenAt, it.thumbUrl, it.caption, it.isVideo, it.isCarousel)
-            }
-            val posts = jsonPosts.ifEmpty { pagePosts }
-            return FetchResult.Ok(
-                Profile(p.fullName, p.avatarUrl, p.bio, p.followers, p.postCount, p.isPrivate, p.userId, posts),
-                via = if (jsonPosts.isNotEmpty()) "profile JSON" else "page data",
-                diagnostics = diag + "\nparsed: ${jsonPosts.size} posts from JSON, private=${p.isPrivate}",
-            )
+        if (posts.isNotEmpty()) return FetchResult.Ok(profile, if (apiPosts.isNotEmpty()) "profile JSON" else "profile page", diag)
+        if (text?.optBoolean("gone") == true || Regex("page not found|seite nicht gefunden", RegexOption.IGNORE_CASE).containsMatchIn(o.optString("title"))) {
+            return FetchResult.Fail(FetchError.NOT_FOUND, "Account not found or not available", diag)
         }
-        if (pagePosts.isNotEmpty()) return FetchResult.Ok(Profile(posts = pagePosts), "page data", diag)
-
+        if (profile.isPrivate || profile.displayName != null) return FetchResult.Ok(profile, "profile page", diag)
         val error = when {
-            parsed is IgParser.Parsed.Fail -> parsed.error.toFetchError()
             status == 429 || "wait a few minutes" in body.lowercase() -> FetchError.RATE_LIMITED
-            status == 401 || status == 403 || loginWall -> FetchError.LOGIN_REQUIRED
-            status == 404 -> FetchError.NOT_FOUND
-            res == null && o == null -> FetchError.NETWORK
+            loginWall || status == 401 || status == 403 -> FetchError.LOGIN_REQUIRED
             else -> FetchError.UNREADABLE
         }
         return FetchResult.Fail(error, FetchResult.messageFor(error), diag)
     }
 
-    private fun IgError.toFetchError() = when (this) {
-        IgError.LOGIN_REQUIRED -> FetchError.LOGIN_REQUIRED
-        IgError.RATE_LIMITED -> FetchError.RATE_LIMITED
-        IgError.NOT_FOUND -> FetchError.NOT_FOUND
-        IgError.NETWORK -> FetchError.NETWORK
-        IgError.PRIVATE, IgError.UNREADABLE -> FetchError.UNREADABLE
+    /** Pure: adds what the embed page showed to the profile page's result. */
+    fun mergeEmbed(first: FetchResult, embedValue: String?, handle: String, embedDiag: String): FetchResult {
+        val o = SourceSupport.parseObject(embedValue)
+        val posts = SourceSupport.postsFromPage(site(network), handle, o?.optJSONArray("links"), o?.optJSONArray("cap"))
+        val diag = (if (first is FetchResult.Ok) first.diagnostics else (first as FetchResult.Fail).diagnostics) +
+            "\n" + embedDiag + "\nembed data: " + SourceSupport.summary(posts) + " · contextJSON blocks=${o?.opt("ctx") ?: "-"}"
+        if (posts.isNotEmpty()) {
+            val base = (first as? FetchResult.Ok)?.profile ?: Profile()
+            return FetchResult.Ok(base.copy(posts = posts), "embed page", diag)
+        }
+        return when (first) {
+            is FetchResult.Ok -> first.copy(diagnostics = diag)
+            is FetchResult.Fail -> first.copy(diagnostics = diag)
+        }
     }
 }
 
@@ -104,12 +145,9 @@ object TikTokSource : Source {
     override val network = "TikTok"
 
     override fun fetch(handle: String, env: SourceEnv, done: (FetchResult) -> Unit) {
-        val user = "user: (function(){ try { var el = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__'); " +
-            "if (!el) return null; var d = JSON.parse(el.textContent); var s = d.__DEFAULT_SCOPE__ || {}; " +
-            "return s['webapp.user-detail'] || null; } catch (e) { return null; } })()"
         val req = PageReader.Request(
             url = "https://www.tiktok.com/$handle",
-            script = SourceSupport.pageScript(env.extractJs, site(network), user),
+            script = SourceSupport.pageScript(env.pageJs, site(network).postPattern, "window.__ivTikTokUser()"),
             isDone = { it != null && (it.contains("\"cap\":[\"") || it.contains("\"links\":[\"")) },
             maxPolls = 14,
         )
@@ -124,7 +162,7 @@ object TikTokSource : Source {
         val stats = info?.optJSONObject("stats")
         val posts = SourceSupport.postsFromPage(site(network), handle, o.optJSONArray("links"), o.optJSONArray("cap"))
             .map { it.copy(isVideo = "/video/" in it.url) }
-        val fullDiag = diag + "\nuser detail: statusCode=${detail?.opt("statusCode")} · user=${u != null}\npage data: " + SourceSupport.summary(posts)
+        val fullDiag = diag + "\n" + SourceSupport.pageFacts(o) + "\nuser detail: statusCode=${detail?.opt("statusCode")} · user=${u != null}\npage data: " + SourceSupport.summary(posts)
         if (u == null && posts.isEmpty()) {
             val code = detail?.optInt("statusCode", 0) ?: 0
             val error = when {
@@ -157,7 +195,7 @@ object ThreadsSource : Source {
     override fun fetch(handle: String, env: SourceEnv, done: (FetchResult) -> Unit) {
         val req = PageReader.Request(
             url = "https://www.threads.com/$handle",
-            script = SourceSupport.pageScript(env.extractJs, site(network), SourceSupport.OG_FIELDS),
+            script = SourceSupport.pageScript(env.pageJs, site(network).postPattern, SourceSupport.OG),
             isDone = { it != null && (it.contains("\"cap\":[\"") || it.contains("\"links\":[\"")) },
         )
         env.reader.read(req) { r -> done(interpret(r.value, handle, r.describe("profile page"), r.loginWall)) }
@@ -167,7 +205,7 @@ object ThreadsSource : Source {
         val o = SourceSupport.parseObject(value) ?: return FetchResult.Fail(FetchError.NETWORK, FetchResult.messageFor(FetchError.NETWORK), diag)
         val og = o.optJSONObject("og")
         val posts = SourceSupport.postsFromPage(site(network), handle, o.optJSONArray("links"), o.optJSONArray("cap"))
-        val fullDiag = diag + "\npage data: " + SourceSupport.summary(posts)
+        val fullDiag = diag + "\n" + SourceSupport.pageFacts(o) + "\npage data: " + SourceSupport.summary(posts)
         val title = og?.optString("title").orEmpty()
         val name = Regex("^(.*?)\\s*\\(@").find(title)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
         if (posts.isEmpty() && name == null) {
@@ -209,7 +247,7 @@ object RedditSource : Source {
             // Fallback: the new site in the WebView (shreddit posts carry links and timestamps).
             val req = PageReader.Request(
                 url = "https://www.reddit.com/$handle/",
-                script = SourceSupport.pageScript(env.extractJs, site(network)),
+                script = SourceSupport.pageScript(env.pageJs, site(network).postPattern),
                 isDone = { it != null && it.contains("\"links\":[\"") },
             )
             env.reader.read(req) { r ->
@@ -339,7 +377,7 @@ object PinterestSource : Source {
             if (res?.code == 404) return@background done(FetchResult.Fail(FetchError.NOT_FOUND, FetchResult.messageFor(FetchError.NOT_FOUND), diag))
             val req = PageReader.Request(
                 url = "https://www.pinterest.com/$handle/",
-                script = SourceSupport.pageScript(env.extractJs, site(network), SourceSupport.OG_FIELDS),
+                script = SourceSupport.pageScript(env.pageJs, site(network).postPattern, SourceSupport.OG),
                 isDone = { it != null && it.contains("\"links\":[\"") },
             )
             env.reader.read(req) { r ->
@@ -399,8 +437,7 @@ object FacebookSource : Source {
     private const val POST_LINK = "/(?:posts|videos|reel|photos)/([A-Za-z0-9._-]{5,})"
 
     override fun fetch(handle: String, env: SourceEnv, done: (FetchResult) -> Unit) {
-        val script = "${env.extractJs}\n;(function(){ var o = {${SourceSupport.OG_FIELDS}}; " +
-            "o.links = window.__ivExtract ? window.__ivExtract(${JSONObject.quote(POST_LINK)}) : []; return JSON.stringify(o); })()"
+        val script = SourceSupport.pageScript(env.pageJs, POST_LINK, SourceSupport.OG)
         val req = PageReader.Request("https://www.facebook.com/$handle", script, isDone = { it != null && it.contains("\"links\":[\"") })
         env.reader.read(req) { r -> done(interpret(r.value, r.describe("page"), r.loginWall)) }
     }

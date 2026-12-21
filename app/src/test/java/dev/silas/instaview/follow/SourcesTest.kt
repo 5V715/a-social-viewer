@@ -18,11 +18,20 @@ class SourcesTest {
         "edge_owner_to_timeline_media":{"count":2,"edges":[
           {"node":{"shortcode":"DAbcdefghij","display_url":"https://scontent.cdninstagram.com/a.jpg","taken_at_timestamp":1766138400}}]}}},"status":"ok"}"""
 
-    private fun igPage(status: Int?, body: String = "", links: List<String> = emptyList(), cap: List<String> = emptyList()) =
-        JSONObject().apply {
-            put("res", if (status == null) JSONObject.NULL else JSONObject().put("status", status).put("body", body))
-            put("cap", JSONArray(cap)); put("links", JSONArray(links)); put("path", "/pascalweick/")
-        }.toString()
+    private fun igPage(
+        status: Int?, body: String = "", links: List<String> = emptyList(), cap: List<String> = emptyList(),
+        ogTitle: String = "", ogDescription: String = "", title: String = "", gone: Boolean = false, priv: Boolean = false, uid: String = "",
+    ) = JSONObject().apply {
+        put("res", if (status == null) JSONObject.NULL else JSONObject().put("status", status).put("body", body))
+        put("og", JSONObject().put("title", ogTitle).put("image", if (ogTitle.isEmpty()) "" else "https://cdn/avatar.jpg").put("description", ogDescription))
+        put("text", JSONObject().put("gone", gone).put("priv", priv))
+        put("uid", uid); put("consent", ""); put("title", title)
+        put("seen", JSONArray(listOf("404 /api/v1/users/web_profile_info/")))
+        put("cap", JSONArray(cap)); put("links", JSONArray(links)); put("path", "/pascalweick/")
+    }.toString()
+
+    private val notFoundHtml = "<!DOCTYPE html><html><head><title>Page Not Found &bull; Instagram</title></head></html>"
+    private val ogTitle = "Pascal Weick (@pascalweick) • Instagram photos and videos"
 
     @Test
     fun `instagram profile JSON fetched inside the page`() {
@@ -36,30 +45,84 @@ class SourcesTest {
     }
 
     @Test
-    fun `instagram falls back to page data when the JSON is rate limited`() {
+    fun `instagram logged out, API answers 404 but the page has the posts`() {
         val cap = listOf("DBbcdefghij${S}1766000000${S}https://cdn/b.jpg${S}Caption")
-        val r = InstagramSource.interpret(igPage(429, """{"message":"Please wait a few minutes","status":"fail"}""", cap = cap),
-            "pascalweick", "page", false) as FetchResult.Ok
-        assertEquals("page data", r.via)
+        val v = igPage(404, notFoundHtml, cap = cap, ogTitle = ogTitle, uid = "1234567", title = ogTitle,
+            ogDescription = "1,520 Followers, 300 Following, 87 Posts - See Instagram photos and videos from Pascal Weick (@pascalweick)")
+        val r = InstagramSource.interpret(v, "pascalweick", "page", false) as FetchResult.Ok
+        assertEquals("profile page", r.via)
         assertEquals(listOf("DBbcdefghij"), r.profile.posts.map { it.id })
         assertEquals("https://www.instagram.com/p/DBbcdefghij/", r.profile.posts[0].url)
+        assertEquals("Pascal Weick", r.profile.displayName)
+        assertEquals("https://cdn/avatar.jpg", r.profile.avatarUrl)
+        assertEquals(1520L, r.profile.followers)
+        assertEquals(87L, r.profile.postCount)
+        assertEquals("1234567", r.profile.networkId)
+        assertTrue(r.diagnostics, r.diagnostics.contains("data requests (1): 404 /api/v1/users/web_profile_info/"))
     }
 
     @Test
-    fun `instagram errors when nothing is readable`() {
-        fun err(v: String?, wall: Boolean = false) = (InstagramSource.interpret(v, "x", "page", wall) as FetchResult.Fail).error
-        assertEquals(FetchError.RATE_LIMITED, err(igPage(429, """{"message":"Please wait a few minutes","status":"fail"}""")))
-        assertEquals(FetchError.LOGIN_REQUIRED, err(igPage(401, "")))
-        assertEquals(FetchError.LOGIN_REQUIRED, err(igPage(null), wall = true))
-        assertEquals(FetchError.NOT_FOUND, err(igPage(404, "")))
-        assertEquals(FetchError.NETWORK, err(null))
+    fun `instagram API 404 alone never means the account is missing`() {
+        // The case from the field: profile page fine, data request answered with the 404 page, no posts yet.
+        val r = InstagramSource.interpret(igPage(404, notFoundHtml, ogTitle = ogTitle, title = ogTitle), "pascalweick", "page", false)
+        assertTrue(r is FetchResult.Ok)
+        assertEquals("Pascal Weick", (r as FetchResult.Ok).profile.displayName)
+        assertTrue(r.profile.posts.isEmpty()) // fetch() goes on to the embed page
+
+        val bare = InstagramSource.interpret(igPage(404, notFoundHtml), "pascalweick", "page", false) as FetchResult.Fail
+        assertEquals(FetchError.UNREADABLE, bare.error)
     }
 
     @Test
-    fun `instagram page script wires the username safely`() {
-        val js = InstagramSource.script("/*x*/", "a'b\"c")
-        assertTrue(js.contains("encodeURIComponent(\"a'b\\\"c\")"))
-        assertTrue(js.contains("web_profile_info"))
+    fun `instagram missing and private accounts come from the page itself`() {
+        fun fail(v: String, wall: Boolean = false) = (InstagramSource.interpret(v, "x", "page", wall) as FetchResult.Fail).error
+        assertEquals(FetchError.NOT_FOUND, fail(igPage(404, notFoundHtml, gone = true)))
+        assertEquals(FetchError.NOT_FOUND, fail(igPage(null, title = "Page Not Found • Instagram")))
+        val priv = InstagramSource.interpret(igPage(404, notFoundHtml, priv = true, ogTitle = ogTitle), "x", "page", false) as FetchResult.Ok
+        assertTrue(priv.profile.isPrivate)
+        assertEquals(FetchError.RATE_LIMITED, fail(igPage(429, """{"message":"Please wait a few minutes","status":"fail"}""")))
+        assertEquals(FetchError.LOGIN_REQUIRED, fail(igPage(401, "")))
+        assertEquals(FetchError.LOGIN_REQUIRED, fail(igPage(null), wall = true))
+        assertEquals(FetchError.NETWORK, (InstagramSource.interpret(null, "x", "page", false) as FetchResult.Fail).error)
+    }
+
+    @Test
+    fun `instagram embed page fills in posts`() {
+        val first = InstagramSource.interpret(igPage(404, notFoundHtml, ogTitle = ogTitle, title = ogTitle), "pascalweick", "page", false)
+        val embed = JSONObject().put("ctx", 1)
+            .put("cap", JSONArray(listOf("DCbcdefghij${S}1765000000${S}https://cdn/c.jpg${S}Aus dem Embed")))
+            .put("links", JSONArray(listOf("https://www.instagram.com/p/DDbcdefghij/${S}https://cdn/d_t.jpg${S}${S}"))).toString()
+        val r = InstagramSource.mergeEmbed(first, embed, "pascalweick", "embed") as FetchResult.Ok
+        assertEquals("embed page", r.via)
+        assertEquals("Pascal Weick", r.profile.displayName) // kept from the profile page
+        assertEquals(setOf("DCbcdefghij", "DDbcdefghij"), r.profile.posts.map { it.id }.toSet())
+        assertEquals("Aus dem Embed", r.profile.posts.first { it.id == "DCbcdefghij" }.text)
+        assertTrue(r.diagnostics, r.diagnostics.contains("embed data: 2 posts"))
+
+        // Nothing on the embed page either: the first result stands, with both diagnostics.
+        val failed = InstagramSource.interpret(igPage(404, notFoundHtml), "pascalweick", "page", false)
+        val still = InstagramSource.mergeEmbed(failed, """{"cap":[],"links":[],"ctx":0}""", "pascalweick", "embed diag") as FetchResult.Fail
+        assertEquals(FetchError.UNREADABLE, still.error)
+        assertTrue(still.diagnostics.contains("embed diag"))
+    }
+
+    @Test
+    fun `instagram page scripts call the asset functions with safely quoted arguments`() {
+        val js = InstagramSource.script("/*page.js*/", "a'b\"c")
+        assertTrue(js, js.startsWith("/*page.js*/"))
+        assertTrue(js, js.contains("window.__ivIgProfile(\"a'b\\\"c\", \"936619743392459\")"))
+        assertTrue(js, js.contains("window.__ivPage(\"/(?:p|reel)/([A-Za-z0-9_-]{5,})\""))
+        assertTrue(InstagramSource.embedScript("x").endsWith("window.__ivIgEmbed())"))
+    }
+
+    @Test
+    fun `counts in page descriptions`() {
+        assertEquals(1520L, SourceSupport.parseCount("1,520"))
+        assertEquals(1520L, SourceSupport.parseCount("1.520"))
+        assertEquals(12300L, SourceSupport.parseCount("12.3K"))
+        assertEquals(1200000L, SourceSupport.parseCount("1,2 Mio."))
+        assertEquals(3000000L, SourceSupport.parseCount("3M"))
+        assertNull(SourceSupport.parseCount("many"))
     }
 
     // --- TikTok ---

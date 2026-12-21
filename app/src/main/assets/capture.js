@@ -10,6 +10,17 @@
   if (window.__ivCaptured) return;
   var S = '\u001f', out = [], seen = {}, MAX = 200;
   window.__ivCaptured = out;
+  // For diagnostics: the data requests the page made ("status path"), newest last. Paths only, no queries.
+  var requests = [];
+  window.__ivSeen = requests;
+  function note(status, url) {
+    try {
+      var u = new URL(url, location.href);
+      var entry = status + ' ' + (u.host === location.host ? '' : u.host) + u.pathname.slice(0, 70);
+      if (requests[requests.length - 1] !== entry) requests.push(entry);
+      if (requests.length > 30) requests.shift();
+    } catch (e) {}
+  }
 
   function clean(s) { return (s == null ? '' : String(s)).replace(/[\s\u001f]+/g, ' ').trim().slice(0, 300); }
   function first(a) { return a && a.length ? a[0] : null; }
@@ -71,6 +82,9 @@
     text.split('\n').forEach(function (line) { try { walk(JSON.parse(line), 0); } catch (e) {} });
   }
 
+  // Lets a source feed in JSON it found elsewhere on the page (e.g. Instagram's embed contextJSON).
+  window.__ivConsume = consume;
+
   // fetch(): read a clone of JSON-looking responses, hand the original back untouched.
   var origFetch = window.fetch;
   if (origFetch) {
@@ -78,7 +92,10 @@
       return origFetch.apply(this, arguments).then(function (res) {
         try {
           var ct = res.headers.get('content-type') || '';
-          if (/json|javascript|text\/plain/.test(ct)) res.clone().text().then(consume, function () {});
+          if (/json|javascript|text\/plain/.test(ct)) {
+            note(res.status, res.url);
+            res.clone().text().then(consume, function () {});
+          }
         } catch (e) {}
         return res;
       });
@@ -90,6 +107,8 @@
   XMLHttpRequest.prototype.send = function () {
     this.addEventListener('load', function () {
       try {
+        var ct = this.getResponseHeader('content-type') || '';
+        if (/json|javascript|text\/plain/.test(ct)) note(this.status, this.responseURL);
         if (this.responseType === '' || this.responseType === 'text') consume(this.responseText);
         else if (this.responseType === 'json') walk(this.response, 0);
       } catch (e) {}

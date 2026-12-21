@@ -219,8 +219,8 @@ class SourceEnv(
     val reader: PageReader,
     val io: java.util.concurrent.Executor,
     val main: Handler,
-    /** assets/extract.js, for reading post links. */
-    val extractJs: String,
+    /** assets/extract.js + assets/page.js: the functions the page scripts call. */
+    val pageJs: String,
 ) {
     /** Runs [work] off the main thread and delivers its result on the main thread. */
     fun <T> background(work: () -> T, then: (T) -> Unit) {
