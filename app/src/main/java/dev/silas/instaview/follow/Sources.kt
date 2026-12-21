@@ -288,7 +288,10 @@ object XSource : Source {
             val tweet = entries.optJSONObject(i)?.optJSONObject("content")?.optJSONObject("tweet") ?: return@mapNotNull null
             val id = tweet.optString("id_str").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val author = tweet.optJSONObject("user")
-            if (author != null && author.optString("screen_name").equals(handle, ignoreCase = true)) user = author
+            // Keep the fullest user object: later posts may carry only the handle.
+            if (author != null && author.optString("screen_name").equals(handle, ignoreCase = true) &&
+                (user == null || author.length() > user!!.length())
+            ) user = author
             val shown = tweet.optJSONObject("retweeted_status") ?: tweet
             val media = (shown.optJSONObject("extended_entities") ?: shown.optJSONObject("entities"))?.optJSONArray("media")?.optJSONObject(0)
             PostData(
