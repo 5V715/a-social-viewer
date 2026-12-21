@@ -188,8 +188,10 @@ class FollowActivity : Activity(), Refresher.Listener {
         banner.text = text
     }
 
-    override fun onRefreshProgress(done: Int, total: Int, current: Account?) {
-        if (current != null) progressText = getString(R.string.follow_banner_refreshing, done + 1, total, current.network, current.label)
+    override fun onRefreshProgress(done: Int, total: Int, current: List<Account>) {
+        if (current.isNotEmpty()) {
+            progressText = getString(R.string.follow_banner_refreshing, done, total, current.joinToString(", ") { "${it.network} ${it.label}" })
+        }
         refreshViews()
     }
 
@@ -281,7 +283,7 @@ class FollowActivity : Activity(), Refresher.Listener {
             view.findViewById<TextView>(R.id.acc_user).text = a.label
             view.findViewById<TextView>(R.id.acc_name).text = listOfNotNull(a.network, a.displayName?.takeIf { it.isNotBlank() }).joinToString(" · ")
             view.findViewById<TextView>(R.id.acc_status).apply {
-                text = FollowUi.status(this@FollowActivity, a, refresher.current == a.key, store.posts(a.key).size)
+                text = FollowUi.status(this@FollowActivity, a, refresher.isRefreshing(a.key), store.posts(a.key).size)
                 setTextColor(if (a.lastError != null) accentColor else normalColor)
             }
             val n = store.newCountFor(a.key)

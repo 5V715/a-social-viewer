@@ -45,8 +45,10 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
   - **Accounts** tab: every followed account, always, with network, picture, NEW count and the last
     refresh's result. Only follow/unfollow/import change the list.
   - **Feed** tab: all posts newest first, with a filter per network.
-  - Refreshes run only while these screens are open, one account at a time; a rate limit pauses only
-    that network. ⋮ → *Copy diagnostics* shows what each site answered.
+  - Refreshes run only while these screens are open. Different networks are read in parallel (up to
+    3 at once); within one network accounts go one at a time, 4 s apart, least recently refreshed
+    first, at most 20 per network per automatic run. A rate limit pauses that network for 30 min
+    (doubling up to 6 h if it repeats). ⋮ → *Copy diagnostics* shows what each site answered.
   - Optional login per network inside InstaView (⋮ → *Log in to a network…*) makes reading more reliable.
   - **Instagram stories**: native player when logged in to Instagram inside InstaView; otherwise the
     configurable viewer site (⋮ → *Story viewer…*), which types the username in for you.

@@ -112,11 +112,11 @@ class AccountActivity : Activity(), Refresher.Listener {
             visibility = if (a.bio.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         header.findViewById<TextView>(R.id.head_status).text =
-            FollowUi.status(this, a, refresher.current == key, posts.size) +
+            FollowUi.status(this, a, refresher.isRefreshing(key), posts.size) +
                 if (posts.isEmpty() && a.lastAttemptAt > 0) "\n" + getString(R.string.ig_account_no_posts_hint) else ""
     }
 
-    override fun onRefreshProgress(done: Int, total: Int, current: Account?) = refreshViews()
+    override fun onRefreshProgress(done: Int, total: Int, current: List<Account>) = refreshViews()
 
     override fun onRefreshFinished(notes: List<String>) {
         refreshViews()
