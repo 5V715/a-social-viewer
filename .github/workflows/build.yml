@@ -38,8 +38,8 @@ jobs:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
           if [ -n "$SIGNING_KEYSTORE_B64" ]; then
-            echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/instaview.jks"
-            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/instaview.jks" >> "$GITHUB_ENV"
+            echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/a-social-viewer.jks"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/a-social-viewer.jks" >> "$GITHUB_ENV"
             echo "Signing with the stable key"
           else
             echo "::warning::SIGNING_KEYSTORE_B64 not set: APKs use a throwaway debug key (updates need an uninstall)"
@@ -52,7 +52,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: instaview-apks
+          name: a-social-viewer-apks
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
@@ -62,5 +62,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "instaview-${GITHUB_REF_NAME}.apk"
-          gh release create "$GITHUB_REF_NAME" "instaview-${GITHUB_REF_NAME}.apk" --generate-notes
+          cp app/build/outputs/apk/release/app-release.apk "a-social-viewer-${GITHUB_REF_NAME}.apk"
+          gh release create "$GITHUB_REF_NAME" "a-social-viewer-${GITHUB_REF_NAME}.apk" --generate-notes

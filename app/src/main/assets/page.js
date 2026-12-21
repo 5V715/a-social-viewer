@@ -1,5 +1,5 @@
 /*
- * InstaView page readers, run in the hidden WebView by the per-network sources (after extract.js;
+ * A Social Viewer page readers, run in the hidden WebView by the per-network sources (after extract.js;
  * capture.js already ran at document start). Each call returns plain data; __ivPage wraps it up as
  * the JSON string the app polls for. Also run by webtest/page.test.mjs.
  */

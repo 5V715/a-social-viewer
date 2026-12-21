@@ -1,6 +1,6 @@
-# InstaView
+# A Social Viewer
 
-Tiny Android app (Kotlin, no dependencies) that opens social media links in a WebView,
+Small Android app (Kotlin, one small AndroidX dependency) that opens social media links in a WebView,
 instead of bouncing you to the Play Store or the official app.
 
 ## Supported sites
@@ -16,6 +16,13 @@ instead of bouncing you to the Play Store or the official app.
 | Pinterest | pinterest.com, www./de., pin.it                               | –                                       |
 
 Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit test keeps them in sync).
+
+## Navigation
+
+- **Browse** and **Following** are the two tabs in the bottom bar; switching keeps each one's page and
+  scroll position. The app icon opens the tab you used last.
+- Posts opened from the feed or an account, and links from other apps, open in a viewer on top
+  (back arrow); Back returns to where you came from.
 
 ## What it does
 
@@ -49,11 +56,11 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
     3 at once); within one network accounts go one at a time, 4 s apart, least recently refreshed
     first, at most 20 per network per automatic run. A rate limit pauses that network for 30 min
     (doubling up to 6 h if it repeats). ⋮ → *Copy diagnostics* shows what each site answered.
-  - Optional login per network inside InstaView (⋮ → *Log in to a network…*) makes reading more reliable.
-  - **Instagram stories**: native player when logged in to Instagram inside InstaView; otherwise the
+  - Optional login per network inside A Social Viewer (⋮ → *Log in to a network…*) makes reading more reliable.
+  - **Instagram stories**: native player when logged in to Instagram inside A Social Viewer; otherwise the
     configurable viewer site (⋮ → *Story viewer…*), which types the username in for you.
 - **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
-  are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/instaview/Privacy.kt));
+  are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/socialviewer/Privacy.kt));
   redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;
   tracking parameters are stripped from every link you tap, share or open elsewhere; third-party
   cookies, `<a ping>`, `navigator.sendBeacon` and geolocation are off; DNT/GPC headers are sent;
@@ -64,10 +71,10 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
 
 ## One-time setup (Android 12+)
 
-Only the official apps can *verify* their domains, so Android won't route links to InstaView
+Only the official apps can *verify* their domains, so Android won't route links to A Social Viewer
 automatically. Enable them once:
 
-**App info → InstaView → Open by default → Add link → tick the entries you want.**
+**App info → A Social Viewer → Open by default → Add link → tick the entries you want.**
 
 The app offers a shortcut on launch (and under ⋮ → *Link settings*). If an official app is
 installed it may still win for its domains — disable or uninstall it.
@@ -81,5 +88,5 @@ cd webtest && npm ci && npx playwright install chromium && npm test   # overlay 
 
 CI builds debug and release APKs on every push and PR (workflow artifacts). Pushing a `v*` tag
 creates a GitHub release with the APK attached. Set the repository secrets `SIGNING_KEYSTORE_B64`
-(base64 of a PKCS12 keystore with alias `instaview`) and `SIGNING_PASSWORD` so every build is signed
+(base64 of a PKCS12 keystore with alias `socialviewer`) and `SIGNING_PASSWORD` so every build is signed
 with the same key and installs as an update; without them CI falls back to a throwaway debug key.

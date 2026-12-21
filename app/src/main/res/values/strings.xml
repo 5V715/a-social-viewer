@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">InstaView</string>
+    <string name="app_name">A Social Viewer</string>
 
     <string name="action_reload">Reload</string>
     <string name="action_home">Site home</string>
@@ -62,12 +62,15 @@
     <string name="viewer_use_instagram">Instagram (login)</string>
     <string name="viewer_invalid">Enter an https:// address</string>
     <string name="viewer_no_search_box">Couldn\'t find the viewer\'s search box. Type %1$s yourself.</string>
+    <string name="nav_browse">🌐  Browse</string>
+    <string name="nav_following">★  Following</string>
+    <string name="nav_following_new">★  Following (%1$d)</string>
     <string name="open_with">Open with</string>
     <string name="no_instagram_link">No supported link found in shared text</string>
     <string name="no_app_for_link">No app can open this link</string>
 
     <string name="link_hint_title">Open social links here?</string>
-    <string name="link_hint_message">Android only lets the official apps claim their sites automatically. To have Instagram, TikTok, X, Reddit and other links open in InstaView, go to "Open by default", tap "Add link" and enable the entries you want.</string>
+    <string name="link_hint_message">Android only lets the official apps claim their sites automatically. To have Instagram, TikTok, X, Reddit and other links open in A Social Viewer, go to "Open by default", tap "Add link" and enable the entries you want.</string>
     <string name="link_hint_open">Open settings</string>
     <string name="link_hint_later">Later</string>
     <string name="link_hint_never">Don\'t ask again</string>

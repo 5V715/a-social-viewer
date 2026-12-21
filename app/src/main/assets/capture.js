@@ -1,5 +1,5 @@
 /*
- * InstaView JSON capture for the feed check. Runs at document start in the hidden checker WebView only.
+ * A Social Viewer JSON capture for the feed check. Runs at document start in the hidden checker WebView only.
  *
  * Profiles load their posts as JSON (Instagram/Threads GraphQL, TikTok item_list, Reddit listings) or
  * embed it in the HTML. Instead of making requests of its own, this reads the responses the page

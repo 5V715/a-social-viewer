@@ -1,5 +1,5 @@
 /*
- * InstaView page filter. Injected into every page (repeatedly; guarded by window.__iv).
+ * A Social Viewer page filter. Injected into every page (repeatedly; guarded by window.__iv).
  *
  * Hides app-install banners, "open in app" / login / sign-up / cookie / promo overlays and the
  * dimmed backdrops behind them, then re-enables scrolling and removes content blur.

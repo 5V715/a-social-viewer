@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.silas.instaview"
+    namespace = "dev.silas.socialviewer"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.silas.instaview"
+        applicationId = "dev.silas.socialviewer"
         minSdk = 26
         targetSdk = 35
         // Increases with every CI run, so each new APK installs as an update.
@@ -26,7 +26,7 @@ android {
             create("stable") {
                 storeFile = keystore
                 storePassword = System.getenv("SIGNING_PASSWORD")
-                keyAlias = "instaview"
+                keyAlias = "socialviewer"
                 keyPassword = System.getenv("SIGNING_PASSWORD")
             }
         }

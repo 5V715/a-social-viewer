@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "instaview"
+rootProject.name = "a-social-viewer"
 include(":app")

@@ -10,7 +10,6 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?android:attr/actionBarSize"
-        android:navigationIcon="?android:attr/homeAsUpIndicator"
         android:title="@string/following_title" />
 
     <LinearLayout
@@ -94,4 +93,6 @@
             android:textAppearance="?android:attr/textAppearanceMedium"
             android:visibility="gone" />
     </FrameLayout>
+
+    <include layout="@layout/bottom_nav" />
 </LinearLayout>
