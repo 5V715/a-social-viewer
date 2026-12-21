@@ -142,8 +142,11 @@ class PageReader(private val webView: WebView) {
             documentStart = true
         }
         webView.webViewClient = object : WebViewClient() {
+            // Redirects within the requested site are followed (e.g. storiesig.info/ → /en8tf/);
+            // other sites only if the app handles them.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                request.isForMainFrame && Sites.classify(request.url.toString()) != Sites.Action.LOAD_IN_APP
+                request.isForMainFrame && !sameSite(request.url.toString(), this@PageReader.request?.url) &&
+                    Sites.classify(request.url.toString()) != Sites.Action.LOAD_IN_APP
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 if (Privacy.shouldBlock(request.url.toString())) blockedResponse() else null
@@ -203,6 +206,14 @@ class PageReader(private val webView: WebView) {
 
     companion object {
         private const val POLL_MS = 1_000L
+
+        /** Same host, or one is a subdomain of the other (www., m., …). */
+        fun sameSite(target: String, requested: String?): Boolean {
+            fun host(u: String?) = u?.let { runCatching { java.net.URI(it).host?.lowercase()?.removePrefix("www.") }.getOrNull() }
+            val a = host(target) ?: return false
+            val b = host(requested) ?: return false
+            return a == b || a.endsWith(".$b") || b.endsWith(".$a")
+        }
 
         /** evaluateJavascript returns the value JSON-encoded; a string result arrives quoted. */
         fun decode(raw: String?): String? = try {

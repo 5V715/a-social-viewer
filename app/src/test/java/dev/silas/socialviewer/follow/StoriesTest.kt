@@ -96,6 +96,16 @@ class StoriesTest {
     }
 
     @Test
+    fun `hidden reader follows redirects within the viewer site only`() {
+        assertTrue(PageReader.sameSite("https://storiesig.info/en8tf/", "https://storiesig.info/"))
+        assertTrue(PageReader.sameSite("https://www.storiesig.info/x", "https://storiesig.info/"))
+        assertTrue(PageReader.sameSite("https://m.example.org/a", "https://example.org/"))
+        assertFalse(PageReader.sameSite("https://ads.example/landing", "https://storiesig.info/"))
+        assertFalse(PageReader.sameSite("https://evilstoriesig.info/", "https://storiesig.info/"))
+        assertFalse(PageReader.sameSite("https://storiesig.info/", null))
+    }
+
+    @Test
     fun `generic download endpoints keep their query as identity`() {
         assertTrue(StorySource.stableKey("https://v.example/get?id=1&sig=a") != StorySource.stableKey("https://v.example/get?id=2&sig=a"))
         assertEquals(StorySource.stableKey("https://v.example/get?id=1&sig=a"), StorySource.stableKey("https://v.example/get?sig=b&id=1"))
