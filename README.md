@@ -30,18 +30,26 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
 - **Desktop site** (menu toggle): desktop pages don't push app installs at all; useful when the
   mobile page is stubborn (TikTok especially).
 - **Embed view** (menu toggle): single posts open via the site's public embed page where one exists.
-- **Instagram following** (⋮ → *Following*), native screens:
-  - **Accounts**: every followed account with picture, name, NEW count and the result of the last
-    refresh. The list only changes when you follow/unfollow/import — never because loading failed.
-  - **Feed**: everyone's posts, newest first, with image, caption, date and NEW badge.
-  - **Account**: header (bio, counts), Stories, all loaded posts.
-  - Data comes from Instagram's own profile JSON (the request its web app makes), with the
-    hidden-WebView page reading as fallback. Refreshes run only while these screens are open, one
-    account at a time, and stop on rate limits. ⋮ → *Copy diagnostics* shows exactly what Instagram
-    answered for each account.
-  - Optional: log in to Instagram inside InstaView for more reliable loading and native stories.
-    Without login, Stories opens the configurable viewer site (⋮ → *Story viewer…*).
-  - Follow/unfollow from any Instagram profile via ⋮ → *Follow @user*; export/import as JSON.
+- **Following on every network** (⋮ → *Following*), native screens, each network with its own reader:
+
+  | Network   | How posts are read (no account needed)                                                 |
+  |-----------|----------------------------------------------------------------------------------------|
+  | Instagram | profile JSON requested from inside the profile page (Instagram's cookies, real browser), plus the page's own data |
+  | TikTok    | profile page: embedded user data + the video list the page loads                       |
+  | Threads   | profile page: the posts the page loads, name/picture from its meta tags                 |
+  | Reddit    | old.reddit.com listing (server-rendered); the new site as fallback                      |
+  | X         | X's public embed timeline (syndication.twitter.com)                                     |
+  | Pinterest | the profile's RSS feed; the profile page as fallback                                    |
+  | Facebook  | best effort: public page links (usually a login wall)                                  |
+
+  - **Accounts** tab: every followed account, always, with network, picture, NEW count and the last
+    refresh's result. Only follow/unfollow/import change the list.
+  - **Feed** tab: all posts newest first, with a filter per network.
+  - Refreshes run only while these screens are open, one account at a time; a rate limit pauses only
+    that network. ⋮ → *Copy diagnostics* shows what each site answered.
+  - Optional login per network inside InstaView (⋮ → *Log in to a network…*) makes reading more reliable.
+  - **Instagram stories**: native player when logged in to Instagram inside InstaView; otherwise the
+    configurable viewer site (⋮ → *Story viewer…*), which types the username in for you.
 - **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
   are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/instaview/Privacy.kt));
   redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;
