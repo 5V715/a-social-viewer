@@ -1,7 +1,5 @@
 package dev.silas.instaview
 
-import android.content.Context
-
 /** A locally followed account. [handle] is site-specific: "natgeo", "@user", "r/kotlin". */
 data class Follow(val site: String, val handle: String) {
     val siteOrNull: Site? get() = Sites.byName(site)
@@ -34,38 +32,4 @@ object FollowCodec {
             ?.replace("\\\"", "\"")?.replace("\\\\", "\\")
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
-}
-
-/** Follow list persisted on the device only. */
-class FollowStore(context: Context) {
-
-    private val prefs = context.getSharedPreferences("follows", Context.MODE_PRIVATE)
-
-    fun all(): List<Follow> =
-        FollowCodec.decode(prefs.getString(KEY, null) ?: "[]")
-            .sortedWith(compareBy({ it.site }, { it.handle.lowercase() }))
-
-    fun contains(f: Follow) = f in all()
-
-    fun add(f: Follow) = save(all() + f)
-
-    fun remove(f: Follow) = save(all() - f)
-
-    /** Adds the imported entries to the existing list; returns how many were new. */
-    fun import(json: String): Int {
-        val current = all()
-        val new = FollowCodec.decode(json).filter { it !in current }
-        save(current + new)
-        return new.size
-    }
-
-    fun export(): String = FollowCodec.encode(all())
-
-    private fun save(list: List<Follow>) {
-        prefs.edit().putString(KEY, FollowCodec.encode(list.distinct())).apply()
-    }
-
-    private companion object {
-        const val KEY = "list"
-    }
 }

@@ -30,21 +30,28 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
 - **Desktop site** (menu toggle): desktop pages don't push app installs at all; useful when the
   mobile page is stubborn (TikTok especially).
 - **Embed view** (menu toggle): single posts open via the site's public embed page where one exists.
-- **Following** (⋮ → *Follow @user* on any profile, ⋮ → *Following* for the list): a follow list kept
-  only on the device, no account needed. Tap opens the profile, **Stories** opens Instagram stories
-  (Instagram shows those only when you're logged in inside InstaView). Export/import as JSON.
-  Followed accounts also appear on the start page.
-- **Feed** (⋮ → *Following* → Feed tab): the latest posts of everyone you follow, newest first, with
-  thumbnail, caption snippet, date and a NEW badge; tap an account (Accounts tab) for just its posts.
-  Posts appear right after following, not only new ones. Up to 30 posts per account are kept on the device.
-- **How the feed is filled** (only while the Following screen is open, never in the background): a
-  hidden WebView loads each followed public profile — one at a time, 4 s apart, images off. It reads
-  the post links on the page ([`extract.js`](app/src/main/assets/extract.js)) and the JSON the page
-  loads itself ([`capture.js`](app/src/main/assets/capture.js), via androidx.webkit document-start
-  scripts) for exact dates, captions and thumbnails. No extra requests, nothing leaves the device.
-  Dates otherwise come from post ids (Instagram/Threads shortcodes, TikTok, X) or the page.
-  Works best for Instagram, TikTok, Threads, Reddit and Pinterest; X shows little when logged out,
-  Facebook isn't supported. Instagram stories need a login inside InstaView.
+- **Following on every network** (⋮ → *Following*), native screens, each network with its own reader:
+
+  | Network   | How posts are read (no account needed)                                                 |
+  |-----------|----------------------------------------------------------------------------------------|
+  | Instagram | profile JSON requested from inside the profile page (Instagram's cookies, real browser), plus the page's own data |
+  | TikTok    | profile page: embedded user data + the video list the page loads                       |
+  | Threads   | profile page: the posts the page loads, name/picture from its meta tags                 |
+  | Reddit    | old.reddit.com listing (server-rendered); the new site as fallback                      |
+  | X         | X's public embed timeline (syndication.twitter.com)                                     |
+  | Pinterest | the profile's RSS feed; the profile page as fallback                                    |
+  | Facebook  | best effort: public page links (usually a login wall)                                  |
+
+  - **Accounts** tab: every followed account, always, with network, picture, NEW count and the last
+    refresh's result. Only follow/unfollow/import change the list.
+  - **Feed** tab: all posts newest first, with a filter per network.
+  - Refreshes run only while these screens are open. Different networks are read in parallel (up to
+    3 at once); within one network accounts go one at a time, 4 s apart, least recently refreshed
+    first, at most 20 per network per automatic run. A rate limit pauses that network for 30 min
+    (doubling up to 6 h if it repeats). ⋮ → *Copy diagnostics* shows what each site answered.
+  - Optional login per network inside InstaView (⋮ → *Log in to a network…*) makes reading more reliable.
+  - **Instagram stories**: native player when logged in to Instagram inside InstaView; otherwise the
+    configurable viewer site (⋮ → *Story viewer…*), which types the username in for you.
 - **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
   are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/instaview/Privacy.kt));
   redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;
@@ -73,6 +80,6 @@ cd webtest && npm ci && npx playwright install chromium && npm test   # overlay 
 ```
 
 CI builds debug and release APKs on every push and PR (workflow artifacts). Pushing a `v*` tag
-creates a GitHub release with the APK attached. The release APK is signed with the CI runner's
-throwaway debug key, so each release has a different signature: uninstall before updating, or
-add a real signing key.
+creates a GitHub release with the APK attached. Set the repository secrets `SIGNING_KEYSTORE_B64`
+(base64 of a PKCS12 keystore with alias `instaview`) and `SIGNING_PASSWORD` so every build is signed
+with the same key and installs as an update; without them CI falls back to a throwaway debug key.

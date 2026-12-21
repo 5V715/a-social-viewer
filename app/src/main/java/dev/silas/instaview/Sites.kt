@@ -207,14 +207,18 @@ object Sites {
         return site.profile(path)?.let { Follow(site.name, it) }
     }
 
-    /** Decide what to do with a top-level navigation the page started. */
-    fun classify(url: String): Action {
+    /**
+     * Decide what to do with a top-level navigation the page started. [extraInAppHosts]: additional
+     * hosts (and subdomains) to keep in the app, e.g. a configured story viewer.
+     */
+    fun classify(url: String, extraInAppHosts: Set<String> = emptySet()): Action {
         val uri = parse(url) ?: return Action.BLOCK
         val scheme = uri.scheme?.lowercase() ?: return Action.BLOCK
         if (scheme in BLOCKED_SCHEMES || (scheme != "http" && scheme != "https")) return Action.BLOCK
         val host = uri.host?.lowercase() ?: return Action.BLOCK
         if (BLOCKED_HOSTS.any { host.matchesDomain(it) }) return Action.BLOCK
         if (host == "platform.twitter.com") return Action.LOAD_IN_APP
+        if (extraInAppHosts.any { host.matchesDomain(it) }) return Action.LOAD_IN_APP
         if (ALL.any { site -> site.inAppDomains.any { host.matchesDomain(it) } }) return Action.LOAD_IN_APP
         return Action.OPEN_EXTERNALLY
     }

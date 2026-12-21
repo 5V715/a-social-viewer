@@ -59,16 +59,22 @@
     return n;
   }
 
-  /** Floating elements: video, lots of text, or a whole grid of posts is content. */
+  /** A search/text box without a password field is a tool (e.g. a viewer's search), not a nag. */
+  function hasSearchBox(el) {
+    return !!el.querySelector('input[type="search"],input[type="text"],input[type="url"],input:not([type])') &&
+      !el.querySelector('input[type="password"]');
+  }
+
+  /** Floating elements: video, lots of text, a search box or a whole grid of posts is content. */
   function isContent(el) {
-    if (el.querySelector('video')) return true;
+    if (el.querySelector('video') || hasSearchBox(el)) return true;
     var text = (el.innerText || '').trim();
     return text.length > 600 || postLinks(el) >= 6;
   }
 
   /** In-page elements are content as soon as they hold any post link or a few images. */
   function isInPageContent(el) {
-    return !!el.querySelector('video') || postLinks(el) > 0 || el.querySelectorAll('img').length >= 2;
+    return !!el.querySelector('video') || postLinks(el) > 0 || el.querySelectorAll('img').length >= 2 || hasSearchBox(el);
   }
 
   function coversViewport(r) {

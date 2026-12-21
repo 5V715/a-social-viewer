@@ -129,54 +129,6 @@ class FeedsTest {
         assertNull(PostTime.parse("2099-01-01T00:00:00Z", NOW))
     }
 
-    @Test
-    fun `merge keeps first-seen times, fills gaps and sorts newest first`() {
-        val old = listOf(
-            StoredPost(Post("a", "u/a", thumb = "https://t/a", time = 1000L), firstSeen = 5000L),
-            StoredPost(Post("b", "u/b"), firstSeen = 5000L),
-        )
-        val merged = FeedMerge.merge(old, listOf(Post("c", "u/c", time = 9000L), Post("a", "u/a")), now = 8000L)
-        assertEquals(listOf("c", "b", "a"), merged.map { it.post.id })
-        assertEquals("https://t/a", merged.last().post.thumb) // kept from before
-        assertEquals(1000L, merged.last().post.time)
-        assertEquals(FeedMerge.merge(old, emptyList(), 8000L), old) // nothing visible: keep what we have
-    }
-
-    @Test
-    fun `merge keeps page order for undated posts and caps the list`() {
-        val latest = (1..40).map { Post("p$it", "u/$it") }
-        val merged = FeedMerge.merge(emptyList(), latest, now = 1L)
-        assertEquals(FeedMerge.MAX_POSTS, merged.size)
-        assertEquals((1..FeedMerge.MAX_POSTS).map { "p$it" }, merged.map { it.post.id })
-    }
-
-    @Test
-    fun `combined feed is newest first and marks new posts`() {
-        val a = Follow("Instagram", "a")
-        val b = Follow("TikTok", "@b")
-        val feed = FeedMerge.feed(
-            listOf(
-                a to listOf(StoredPost(Post("1", "u/1", time = 100L), 0L), StoredPost(Post("2", "u/2", time = 300L), 0L)),
-                b to listOf(StoredPost(Post("3", "u/3", time = 200L), 0L)),
-            ),
-            newIds = { if (it == b) setOf("3") else emptySet() },
-        )
-        assertEquals(listOf("2", "3", "1"), feed.map { it.stored.post.id })
-        assertEquals(listOf(false, true, false), feed.map { it.isNew })
-    }
-
-    @Test
-    fun `stored posts round trip`() {
-        val posts = listOf(
-            StoredPost(Post("a", "https://x/a", "https://t/a", 123L, "text\twith\ttabs\nand lines"), 99L),
-            StoredPost(Post("b", "https://x/b"), 100L),
-        )
-        val back = FeedStore.decodePosts(FeedStore.encodePosts(posts))
-        assertEquals("text with tabs and lines", back[0].post.text)
-        assertEquals(posts[1], back[1])
-        assertEquals(posts[0].copy(post = posts[0].post.copy(text = "text with tabs and lines")), back[0])
-    }
-
     private companion object {
         val NOW = java.time.Instant.parse("2026-12-20T22:00:00Z").toEpochMilli()
         const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -191,40 +143,5 @@ class FeedsTest {
             }
             return sb.reverse().toString().padStart(11, 'A')
         }
-    }
-
-    @Test
-    fun `first check is a baseline`() {
-        val latest = listOf(Post("a", "u/a"), Post("b", "u/b"))
-        val r = FeedDiff.apply(emptyList(), emptyList(), latest)
-        assertEquals(listOf("a", "b"), r.seen)
-        assertEquals(emptyList<Post>(), r.newPosts)
-    }
-
-    @Test
-    fun `new posts are reported once and accumulate until opened`() {
-        val r1 = FeedDiff.apply(listOf("a", "b"), emptyList(), listOf(Post("c", "u/c"), Post("a", "u/a")))
-        assertEquals(listOf(Post("c", "u/c")), r1.newPosts)
-        assertEquals(listOf("c", "a", "b"), r1.seen)
-
-        val r2 = FeedDiff.apply(r1.seen, r1.newPosts, listOf(Post("d", "u/d"), Post("c", "u/c")))
-        assertEquals(listOf(Post("d", "u/d"), Post("c", "u/c")), r2.newPosts)
-    }
-
-    @Test
-    fun `pinned old posts and empty results change nothing`() {
-        // A pinned post that was seen long ago stays "seen" even when it shows first.
-        val r = FeedDiff.apply(listOf("new1", "pinned"), emptyList(), listOf(Post("pinned", "u/p"), Post("new1", "u/1")))
-        assertEquals(emptyList<Post>(), r.newPosts)
-        val pending = listOf(Post("x", "u/x"))
-        assertEquals(FeedDiff.Result(listOf("a"), pending), FeedDiff.apply(listOf("a"), pending, emptyList()))
-    }
-
-    @Test
-    fun `seen list is capped`() {
-        val seen = (1..FeedDiff.MAX_SEEN).map { "old$it" }
-        val r = FeedDiff.apply(seen, emptyList(), listOf(Post("n", "u/n")))
-        assertEquals(FeedDiff.MAX_SEEN, r.seen.size)
-        assertEquals("n", r.seen.first())
     }
 }
