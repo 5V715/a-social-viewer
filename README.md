@@ -57,8 +57,14 @@ Adding a site = one entry in `Sites.ALL` plus its hosts in the manifest (a unit 
     first, at most 20 per network per automatic run. A rate limit pauses that network for 30 min
     (doubling up to 6 h if it repeats). ⋮ → *Copy diagnostics* shows what each site answered.
   - Optional login per network inside A Social Viewer (⋮ → *Log in to a network…*) makes reading more reliable.
-  - **Instagram stories**: native player when logged in to Instagram inside A Social Viewer; otherwise the
-    configurable viewer site (⋮ → *Story viewer…*), which types the username in for you.
+  - **Instagram stories**: during refreshes, each followed Instagram account is looked up on the
+    configured story viewer site in a hidden WebView (username typed in automatically, result page
+    read by [`viewerstories.js`](app/src/main/assets/viewerstories.js)). Accounts with stories appear
+    in a row at the top of the feed (coloured ring = unseen) and get a badge in the Accounts list;
+    tapping plays them in the app's own player. One account at a time, every 15 min at most, paused
+    after a viewer-site limit. The viewer site sees the usernames checked; switch it off with
+    ⋮ → *Check stories (via viewer site)*. Logged in to Instagram, the Stories button can also use
+    Instagram's own stories.
 - **No tracking**: requests to analytics/ads/telemetry hosts and the sites' own logging endpoints
   are blocked in every WebView ([`Privacy.kt`](app/src/main/java/dev/silas/socialviewer/Privacy.kt));
   redirect wrappers (`l.instagram.com/?u=`, `l.facebook.com`, `out.reddit.com`, …) are skipped;

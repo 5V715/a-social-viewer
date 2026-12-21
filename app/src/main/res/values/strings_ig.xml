@@ -37,4 +37,11 @@
     <string name="follow_all">All</string>
     <string name="follow_empty_no_accounts">You don\'t follow anyone yet.\n\nTap + to add an account on any network, or open a profile and choose ⋮ → Follow.</string>
     <string name="follow_banner_refreshing">Refreshed %1$d of %2$d · now: %3$s</string>
+    <string name="story_check">Check stories (via viewer site)</string>
+    <string name="story_check_on">Stories are checked during refreshes. The viewer site sees the usernames.</string>
+    <string name="story_badge_new">● %1$d new stories</string>
+    <string name="story_badge">%1$d stories</string>
+    <string name="stories_button_new">Stories (%1$d new)</string>
+    <string name="stories_button_n">Stories (%1$d)</string>
+    <string name="story_media_failed">This story couldn\'t be loaded (the link may have expired). Refresh to load it again.</string>
 </resources>

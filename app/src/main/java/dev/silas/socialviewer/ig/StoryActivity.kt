@@ -41,7 +41,6 @@ class StoryActivity : Activity() {
         label = findViewById(R.id.story_label)
         message = findViewById(R.id.story_message)
         username = intent.getStringExtra(EXTRA_USERNAME).orEmpty()
-        val userId = intent.getStringExtra(EXTRA_USER_ID) ?: return finish()
         label.text = "@$username"
         message.text = getString(R.string.ig_stories_loading)
 
@@ -52,8 +51,24 @@ class StoryActivity : Activity() {
             true
         }
         video.setOnCompletionListener { show(index + 1) }
-        video.setOnErrorListener { _, _, _ -> main.postDelayed({ show(index + 1) }, 1500); true }
+        video.setOnErrorListener { _, _, _ ->
+            message.text = getString(R.string.story_media_failed)
+            main.postDelayed({ show(index + 1) }, 2500)
+            true
+        }
 
+        // Items already read from the viewer site (no login needed): play them directly.
+        val urls = intent.getStringArrayExtra(EXTRA_MEDIA_URLS)
+        val videos = intent.getBooleanArrayExtra(EXTRA_MEDIA_VIDEO)
+        if (urls != null && videos != null && urls.size == videos.size && urls.isNotEmpty()) {
+            items = urls.indices.map { i ->
+                IgStoryItem("v$i", null, imageUrl = if (videos[i]) null else urls[i], videoUrl = if (videos[i]) urls[i] else null)
+            }
+            show(0)
+            return
+        }
+
+        val userId = intent.getStringExtra(EXTRA_USER_ID) ?: return finish()
         val client = IgClient(dev.silas.socialviewer.follow.FollowUi.userAgent(this))
         io.execute {
             val result = client.stories(userId)
@@ -131,6 +146,8 @@ class StoryActivity : Activity() {
     companion object {
         const val EXTRA_USERNAME = "username"
         const val EXTRA_USER_ID = "user_id"
+        const val EXTRA_MEDIA_URLS = "media_urls"
+        const val EXTRA_MEDIA_VIDEO = "media_video"
         private const val IMAGE_MS = 5_000L
     }
 }

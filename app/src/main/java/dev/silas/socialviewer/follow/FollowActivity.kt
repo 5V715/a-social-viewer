@@ -40,6 +40,8 @@ class FollowActivity : Activity(), Refresher.Listener {
     private lateinit var empty: TextView
     private lateinit var tabFeed: TextView
     private lateinit var tabAccounts: TextView
+    private lateinit var storiesStrip: View
+    private val viewerPrefs by lazy { dev.silas.socialviewer.StoryViewerPrefs(this) }
     private val feedAdapter = FeedAdapter()
     private val accountsAdapter = AccountsAdapter()
 
@@ -64,6 +66,7 @@ class FollowActivity : Activity(), Refresher.Listener {
 
         toolbar = findViewById<Toolbar>(R.id.toolbar).apply {
             inflateMenu(R.menu.follow)
+            menu.findItem(R.id.action_story_check)?.isChecked = viewerPrefs.checkDuringRefresh
             setOnMenuItemClickListener { onMenu(it.itemId); true }
         }
         banner = findViewById(R.id.banner)
@@ -72,8 +75,13 @@ class FollowActivity : Activity(), Refresher.Listener {
         chipBar = findViewById(R.id.network_bar)
         normalColor = empty.currentTextColor
         feedList = findViewById<ListView>(R.id.feed_list).apply {
+            storiesStrip = layoutInflater.inflate(R.layout.stories_strip, this, false)
+            addHeaderView(storiesStrip, null, false)
             adapter = feedAdapter
-            setOnItemClickListener { _, _, pos, _ -> FollowUi.openPost(this@FollowActivity, store, feedAdapter.getItem(pos)) }
+            setOnItemClickListener { _, _, pos, _ ->
+                val i = pos - headerViewsCount
+                if (i in 0 until feedAdapter.count) FollowUi.openPost(this@FollowActivity, store, feedAdapter.getItem(i))
+            }
         }
         accountsList = findViewById<ListView>(R.id.accounts_list).apply {
             adapter = accountsAdapter
@@ -121,6 +129,14 @@ class FollowActivity : Activity(), Refresher.Listener {
             R.id.action_login -> FollowUi.showLoginDialog(this) { refreshViews() }
             R.id.action_mark_seen -> store.markAllSeen(filter)
             R.id.action_viewer -> ViewerDialog.show(this)
+            R.id.action_story_check -> {
+                viewerPrefs.checkDuringRefresh = !viewerPrefs.checkDuringRefresh
+                toolbar.menu.findItem(R.id.action_story_check)?.isChecked = viewerPrefs.checkDuringRefresh
+                if (viewerPrefs.checkDuringRefresh) {
+                    FollowUi.toast(this, getString(R.string.story_check_on))
+                    if (!refresher.isRunning) refresher.start(force = false)
+                }
+            }
             R.id.action_diagnostics -> FollowUi.share(this, "A Social Viewer diagnostics", FollowUi.diagnostics(this, store.accounts(filter), store))
             R.id.action_export -> exportList()
             R.id.action_import -> importList()
@@ -171,6 +187,8 @@ class FollowActivity : Activity(), Refresher.Listener {
         val networks = store.networks()
         if (filter != null && filter !in networks) filter = null
         feedAdapter.update(store.feed(filter), all.associateBy { it.key })
+        val showStories = filter == null || filter == "Instagram"
+        if (showStories) FollowUi.bindStoriesStrip(this, storiesStrip, store, images) else storiesStrip.visibility = View.GONE
         accountsAdapter.update(store.accounts(filter))
         drawChips(networks)
 
@@ -178,7 +196,8 @@ class FollowActivity : Activity(), Refresher.Listener {
         tabFeed.text = if (newTotal > 0) getString(R.string.ig_tab_feed_new, newTotal) else getString(R.string.tab_feed)
         tabAccounts.text = getString(R.string.ig_tab_accounts_n, accountsAdapter.count)
 
-        val listEmpty = if (showingFeed) feedAdapter.count == 0 else accountsAdapter.count == 0
+        val hasStories = showStories && storiesStrip.visibility == View.VISIBLE
+        val listEmpty = if (showingFeed) feedAdapter.count == 0 && !hasStories else accountsAdapter.count == 0
         feedList.visibility = if (showingFeed && !listEmpty) View.VISIBLE else View.GONE
         accountsList.visibility = if (!showingFeed && !listEmpty) View.VISIBLE else View.GONE
         empty.visibility = if (listEmpty) View.VISIBLE else View.GONE
@@ -288,6 +307,13 @@ class FollowActivity : Activity(), Refresher.Listener {
             view.findViewById<TextView>(R.id.acc_status).apply {
                 text = FollowUi.status(this@FollowActivity, a, refresher.isRefreshing(a.key), store.posts(a.key).size)
                 setTextColor(if (a.lastError != null) accentColor else normalColor)
+            }
+            val st = store.stories(a.key)
+            view.findViewById<TextView>(R.id.acc_story).apply {
+                visibility = if (st.items.isNotEmpty()) View.VISIBLE else View.GONE
+                text = if (st.hasNew) getString(R.string.story_badge_new, st.newCount) else getString(R.string.story_badge, st.items.size)
+                alpha = if (st.hasNew) 1f else 0.55f
+                setOnClickListener { FollowUi.openStories(this@FollowActivity, a) }
             }
             val n = store.newCountFor(a.key)
             view.findViewById<TextView>(R.id.acc_new).apply {

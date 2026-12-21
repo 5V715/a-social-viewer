@@ -4,6 +4,7 @@
     <item android:id="@+id/action_refresh" android:icon="@android:drawable/ic_popup_sync" android:showAsAction="ifRoom" android:title="@string/ig_refresh" />
     <item android:id="@+id/action_login" android:showAsAction="never" android:title="@string/follow_login" />
     <item android:id="@+id/action_mark_seen" android:showAsAction="never" android:title="@string/feed_mark_seen" />
+    <item android:id="@+id/action_story_check" android:checkable="true" android:showAsAction="never" android:title="@string/story_check" />
     <item android:id="@+id/action_viewer" android:showAsAction="never" android:title="@string/action_viewer" />
     <item android:id="@+id/action_diagnostics" android:showAsAction="never" android:title="@string/ig_diagnostics" />
     <item android:id="@+id/action_export" android:showAsAction="never" android:title="@string/action_export" />

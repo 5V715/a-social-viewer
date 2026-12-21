@@ -111,6 +111,13 @@ class AccountActivity : Activity(), Refresher.Listener {
             text = a.bio.orEmpty()
             visibility = if (a.bio.isNullOrBlank()) View.GONE else View.VISIBLE
         }
+        header.findViewById<Button>(R.id.head_stories).text = store.stories(key).let { st ->
+            when {
+                st.hasNew -> getString(R.string.stories_button_new, st.newCount)
+                st.items.isNotEmpty() -> getString(R.string.stories_button_n, st.items.size)
+                else -> getString(R.string.stories)
+            }
+        }
         header.findViewById<TextView>(R.id.head_status).text =
             FollowUi.status(this, a, refresher.isRefreshing(key), posts.size) +
                 if (posts.isEmpty() && a.lastAttemptAt > 0) "\n" + getString(R.string.ig_account_no_posts_hint) else ""

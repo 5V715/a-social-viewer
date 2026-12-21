@@ -96,3 +96,15 @@ sealed class FetchResult {
         }
     }
 }
+
+/** Last story check of an Instagram account (via the viewer site), and which items were already seen. */
+data class StoryState(
+    val items: List<StoryMedia> = emptyList(),
+    val checkedAt: Long = 0,
+    val status: StoryCheck.Status? = null,
+    val seenKeys: Set<String> = emptySet(),
+    val diagnostics: String? = null,
+) {
+    val newCount: Int get() = items.count { it.key !in seenKeys }
+    val hasNew: Boolean get() = newCount > 0
+}

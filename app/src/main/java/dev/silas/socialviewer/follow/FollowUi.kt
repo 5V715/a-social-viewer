@@ -142,7 +142,18 @@ object FollowUi {
     fun openStories(activity: Activity, account: Account) {
         if (account.network != "Instagram") return
         val viewer = StoryViewerPrefs(activity).address
+        val store = AccountStore.get(activity)
+        val checked = store.stories(account.key)
+        val fresh = System.currentTimeMillis() - checked.checkedAt < STORY_ITEMS_VALID_MS
         when {
+            // Read by the last story check: play natively, no login needed.
+            checked.items.isNotEmpty() && fresh -> {
+                store.markStoriesSeen(account.key)
+                activity.startActivity(Intent(activity, StoryActivity::class.java)
+                    .putExtra(StoryActivity.EXTRA_USERNAME, account.handle)
+                    .putExtra(StoryActivity.EXTRA_MEDIA_URLS, checked.items.map { it.url }.toTypedArray())
+                    .putExtra(StoryActivity.EXTRA_MEDIA_VIDEO, checked.items.map { it.isVideo }.toBooleanArray()))
+            }
             isLoggedIn("Instagram") && account.networkId != null ->
                 activity.startActivity(Intent(activity, StoryActivity::class.java)
                     .putExtra(StoryActivity.EXTRA_USERNAME, account.handle)
@@ -151,6 +162,28 @@ object FollowUi {
                 activity.startActivity(Intent(MainActivity.ACTION_VIEW_STORIES).setClass(activity, dev.silas.socialviewer.ViewerActivity::class.java)
                     .putExtra(MainActivity.EXTRA_HANDLE, account.handle))
             else -> openInApp(activity, "https://www.instagram.com/stories/${account.handle}/")
+        }
+    }
+
+    /** Story links from the viewer site are usually signed and expire after some hours. */
+    private const val STORY_ITEMS_VALID_MS = 3 * 60 * 60 * 1000L
+
+    /** Feed header: one bubble per account with current stories; a coloured ring means unseen. */
+    fun bindStoriesStrip(activity: Activity, strip: View, store: AccountStore, images: ImageLoader) {
+        val row = strip.findViewById<android.widget.LinearLayout>(R.id.stories_row)
+        val accounts = store.accountsWithStories()
+        row.removeAllViews()
+        strip.visibility = if (accounts.isEmpty()) View.GONE else View.VISIBLE
+        for (a in accounts) {
+            val bubble = activity.layoutInflater.inflate(R.layout.story_bubble, row, false)
+            val st = store.stories(a.key)
+            bubble.findViewById<View>(R.id.bubble_ring).setBackgroundResource(if (st.hasNew) R.drawable.ring_new else R.drawable.ring_seen)
+            val avatar = bubble.findViewById<ImageView>(R.id.bubble_avatar)
+            roundAvatar(avatar)
+            images.load(a.avatarUrl, avatar, px(activity, 58), R.drawable.avatar_placeholder)
+            bubble.findViewById<TextView>(R.id.bubble_name).text = a.handle
+            bubble.setOnClickListener { openStories(activity, a) }
+            row.addView(bubble)
         }
     }
 
@@ -245,7 +278,15 @@ object FollowUi {
                 .append(" · last success: ").append(if (a.lastSuccessAt == 0L) "never" else ago(a.lastSuccessAt))
                 .append(" · error: ").append(a.lastError ?: "-").append('\n')
             append("status: ").append(a.lastStatus ?: "-").append('\n')
-            append(a.diagnostics ?: "(no request yet)").append("\n\n")
+            append(a.diagnostics ?: "(no request yet)").append('\n')
+            if (a.network == "Instagram") {
+                val st = store.stories(a.key)
+                append("stories: ").append(st.items.size).append(" (new ").append(st.newCount).append(") · status ")
+                    .append(st.status ?: "never checked")
+                    .append(if (st.checkedAt > 0) " · checked " + ago(st.checkedAt) else "").append('\n')
+                st.diagnostics?.let { append(it).append('\n') }
+            }
+            append('\n')
         }
     }
 
