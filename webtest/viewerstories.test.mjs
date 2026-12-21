@@ -89,8 +89,9 @@ await t('clicks the Stories tab once and reads its panel', tabs, async (page, re
 // POSTS | STORIES | HIGHLIGHTS | REELS with POSTS active; each tab shows ul.profile-media-list cards with a
 // preview <img> and a.download-btn → media.storiesig.info/get?…; no <video>; big feature images below.
 const enc = (u) => encodeURIComponent(u);
-const card = (preview, media) => `<li class="profile-media-list__item"><div class="media-content"><img src="https://media.storiesig.info/get?uri=${enc(preview)}" width="120" height="200"></div>` +
-  `<a class="download-btn button button--filled button__download" href="https://media.storiesig.info/get?__sig=abc&uri=${enc(media)}">Download</a></li>`;
+// Each result is its own div.output-component with a small header (avatar, not round) and a one-item list.
+const card = (preview, media) => `<div class="output-component"><div class="output-profile"><img src="https://media.storiesig.info/get?uri=${enc('https://cdn.ig/avatar-small.jpg')}" width="40" height="40"><b>tagesschau</b></div><ul class="profile-media-list"><li class="profile-media-list__item"><div class="media-content"><img src="https://media.storiesig.info/get?uri=${enc(preview)}" width="120" height="200"></div>` +
+  `<a class="download-btn button button--filled button__download" href="https://media.storiesig.info/get?__sig=abc&uri=${enc(media)}">Download</a></li></ul></div>`;
 const storiesig = `<!doctype html><body>
   <nav><a class="nav-link" href="https://storiesig.info/en8mm/story-downloader/">Instagram Story Downloader</a></nav>
   <h1>Instagram Story Viewer — Watch Stories Anonymously for Free</h1>
@@ -114,7 +115,7 @@ const storiesig = `<!doctype html><body>
       setTimeout(function () {
         document.getElementById('out').innerHTML = '<div class="output-component"><div class="output-profile"><img src="https://media.storiesig.info/get?uri=${enc('https://cdn.ig/avatar.jpg')}" width="150" height="150" style="border-radius:50%"><b>tagesschau</b></div>' +
           '<div class="tabs-component">' + ['POSTS', 'STORIES', 'HIGHLIGHTS', 'REELS'].map(function (n) { return '<button type="button" class="tabs-component__button">' + n + '</button>'; }).join('') + '</div>' +
-          '<ul class="profile-media-list" id="list"></ul></div>';
+          '</div><div id="list"></div>';
         document.querySelectorAll('.tabs-component__button').forEach(function (b) { b.onclick = function () { show(b.textContent); }; });
         show('POSTS');
       }, 300);
