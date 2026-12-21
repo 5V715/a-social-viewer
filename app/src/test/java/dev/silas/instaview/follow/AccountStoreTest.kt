@@ -54,13 +54,13 @@ class AccountStoreTest {
         val s = AccountStore(file())
         val key = s.follow("TikTok", "@user")!!
         s.applyResult(key, ok("2" to 2000L, "1" to 1000L), now = 10)
-        assertEquals(0, s.newCount(key))
+        assertEquals(0, s.newCountFor(key))
         assertEquals("2 posts via test", s.account(key)!!.lastStatus)
         s.applyResult(key, ok("3" to 3000L, "2" to 2000L), now = 20)
         assertEquals(listOf("3", "2", "1"), s.posts(key).map { it.id })
-        assertEquals(1, s.newCount(key))
+        assertEquals(1, s.newCountFor(key))
         s.markSeen(key, "3")
-        assertEquals(0, AccountStore(file()).newCount(key))
+        assertEquals(0, AccountStore(file()).newCountFor(key))
     }
 
     @Test

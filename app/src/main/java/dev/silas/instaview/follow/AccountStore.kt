@@ -42,8 +42,10 @@ class AccountStore(private val file: File) {
             .filter { network == null || it.network == network }
             .sortedByDescending { it.sortTime }.take(limit)
 
-    @Synchronized fun newCount(key: String) = posts[key].orEmpty().values.count { it.isNew }
+    /** NEW posts of one account. */
+    @Synchronized fun newCountFor(key: String) = posts[key].orEmpty().values.count { it.isNew }
 
+    /** NEW posts of all accounts, or of one network's. */
     @Synchronized fun newCount(network: String? = null) = feed(network).count { it.isNew }
 
     /** Networks that have at least one followed account, in Sites order. */

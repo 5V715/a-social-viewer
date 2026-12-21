@@ -284,7 +284,7 @@ class FollowActivity : Activity(), Refresher.Listener {
                 text = FollowUi.status(this@FollowActivity, a, refresher.current == a.key, store.posts(a.key).size)
                 setTextColor(if (a.lastError != null) accentColor else normalColor)
             }
-            val n = store.newCount(a.key)
+            val n = store.newCountFor(a.key)
             view.findViewById<TextView>(R.id.acc_new).apply {
                 text = getString(R.string.ig_new_n, n)
                 visibility = if (n > 0) View.VISIBLE else View.GONE
