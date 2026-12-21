@@ -79,7 +79,7 @@ class AccountStoreTest {
     }
 
     @Test
-    fun `failures keep earlier posts and details; unfollow removes posts`() {
+    fun `failures keep earlier posts and details, unfollow removes posts`() {
         val s = AccountStore(file())
         val key = s.follow("Instagram", "pascalweick")!!
         s.applyResult(key, ok("DAbcdefghij" to 2000L))
