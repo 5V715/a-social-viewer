@@ -1,7 +1,6 @@
-package dev.silas.instaview.ig
+package dev.silas.instaview.follow
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
@@ -10,28 +9,31 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.BaseAdapter
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toolbar
 import dev.silas.instaview.R
+import dev.silas.instaview.ViewerDialog
 import dev.silas.instaview.padForSystemBars
 import java.time.LocalDate
 
 /**
- * Followed Instagram accounts, in native lists:
- * - Feed: everyone's posts, newest first. Tap opens the post.
+ * Followed accounts on all networks, in native lists:
+ * - Feed: everyone's posts newest first, filterable by network. Tap opens the post.
  * - Accounts: every followed account, always (straight from the store). Tap opens the account.
  * Refreshes only while this screen is open.
  */
-class IgActivity : Activity(), IgRefresher.Listener {
+class FollowActivity : Activity(), Refresher.Listener {
 
-    private lateinit var store: IgStore
-    private lateinit var client: IgClient
+    private lateinit var store: AccountStore
     private lateinit var images: ImageLoader
-    private lateinit var refresher: IgRefresher
+    private lateinit var refresher: Refresher
     private lateinit var reader: WebView
     private lateinit var toolbar: Toolbar
     private lateinit var banner: TextView
+    private lateinit var chips: LinearLayout
+    private lateinit var chipBar: View
     private lateinit var feedList: ListView
     private lateinit var accountsList: ListView
     private lateinit var empty: TextView
@@ -41,45 +43,49 @@ class IgActivity : Activity(), IgRefresher.Listener {
     private val accountsAdapter = AccountsAdapter()
 
     private var showingFeed = true
+    /** Network the feed is filtered to, or null for all. */
+    private var filter: String? = null
     private var progressText: String? = null
-    private var stopReason: String? = null
+    private var notes: List<String> = emptyList()
     private var accentColor = 0
     private var normalColor = 0
     private val onStoreChanged: () -> Unit = { runOnUiThread { refreshViews() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_ig)
+        setContentView(R.layout.activity_follow)
         findViewById<View>(R.id.root).padForSystemBars()
-        store = IgStore.get(this)
-        client = IgUi.client(this)
-        images = IgUi.images(this)
+        store = AccountStore.get(this)
+        images = FollowUi.images(this)
         reader = findViewById(R.id.reader)
-        refresher = IgRefresher(store, client, IgWebFallback(reader), this)
+        refresher = Refresher(this, store, reader, this)
         accentColor = obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent)).run { getColor(0, 0xFFE1306C.toInt()).also { recycle() } }
 
         toolbar = findViewById<Toolbar>(R.id.toolbar).apply {
             setNavigationOnClickListener { finish() }
-            inflateMenu(R.menu.ig)
+            inflateMenu(R.menu.follow)
             setOnMenuItemClickListener { onMenu(it.itemId); true }
         }
         banner = findViewById(R.id.banner)
         empty = findViewById(R.id.empty)
+        chips = findViewById(R.id.network_chips)
+        chipBar = findViewById(R.id.network_bar)
         normalColor = empty.currentTextColor
         feedList = findViewById<ListView>(R.id.feed_list).apply {
             adapter = feedAdapter
-            setOnItemClickListener { _, _, pos, _ -> IgUi.openPost(this@IgActivity, store, feedAdapter.getItem(pos)) }
+            setOnItemClickListener { _, _, pos, _ -> FollowUi.openPost(this@FollowActivity, store, feedAdapter.getItem(pos)) }
         }
         accountsList = findViewById<ListView>(R.id.accounts_list).apply {
             adapter = accountsAdapter
-            setOnItemClickListener { _, _, pos, _ -> openAccount(accountsAdapter.getItem(pos).username) }
+            setOnItemClickListener { _, _, pos, _ -> openAccount(accountsAdapter.getItem(pos).key) }
             setOnItemLongClickListener { _, _, pos, _ ->
-                IgUi.confirmUnfollow(this@IgActivity, store, accountsAdapter.getItem(pos).username)
+                FollowUi.confirmUnfollow(this@FollowActivity, store, accountsAdapter.getItem(pos))
                 true
             }
         }
         tabFeed = findViewById<TextView>(R.id.tab_feed).apply { setOnClickListener { selectTab(true) } }
         tabAccounts = findViewById<TextView>(R.id.tab_accounts).apply { setOnClickListener { selectTab(false) } }
+        filter = getPreferences(MODE_PRIVATE).getString(PREF_FILTER, null)
         selectTab(getPreferences(MODE_PRIVATE).getBoolean(PREF_FEED_TAB, true))
         images.trim()
     }
@@ -106,30 +112,22 @@ class IgActivity : Activity(), IgRefresher.Listener {
 
     private fun onMenu(id: Int) {
         when (id) {
-            R.id.action_add -> IgUi.showAddDialog(this, store) { name ->
-                IgUi.toast(this, getString(R.string.followed, "@$name"))
-                if (!refresher.isRunning) refresher.start(force = true, usernames = listOf(name))
+            R.id.action_add -> FollowUi.showAddDialog(this, store, filter) { key ->
+                store.account(key)?.let { FollowUi.toast(this, getString(R.string.followed, it.label)) }
+                if (!refresher.isRunning) refresher.start(force = true, keys = listOf(key))
             }
-            R.id.action_refresh -> { stopReason = null; refresher.start(force = true) }
-            R.id.action_login -> if (client.isLoggedIn) confirmLogout() else IgUi.login(this)
-            R.id.action_mark_seen -> store.markAllSeen()
-            R.id.action_viewer -> dev.silas.instaview.ViewerDialog.show(this)
-            R.id.action_diagnostics -> IgUi.share(this, "InstaView diagnostics", IgUi.diagnostics(this, store.accounts(), store, client))
+            R.id.action_refresh -> { notes = emptyList(); refresher.start(force = true) }
+            R.id.action_login -> FollowUi.showLoginDialog(this) { refreshViews() }
+            R.id.action_mark_seen -> store.markAllSeen(filter)
+            R.id.action_viewer -> ViewerDialog.show(this)
+            R.id.action_diagnostics -> FollowUi.share(this, "InstaView diagnostics", FollowUi.diagnostics(this, store.accounts(filter), store))
             R.id.action_export -> exportList()
             R.id.action_import -> importList()
         }
     }
 
-    private fun confirmLogout() {
-        AlertDialog.Builder(this)
-            .setMessage(R.string.ig_logout_confirm)
-            .setPositiveButton(R.string.ig_logout) { _, _ -> IgUi.logout(); refreshViews() }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun openAccount(username: String) {
-        startActivity(Intent(this, IgAccountActivity::class.java).putExtra(IgAccountActivity.EXTRA_USERNAME, username))
+    private fun openAccount(key: String) {
+        startActivity(Intent(this, AccountActivity::class.java).putExtra(AccountActivity.EXTRA_KEY, key))
     }
 
     private fun selectTab(feed: Boolean) {
@@ -142,44 +140,62 @@ class IgActivity : Activity(), IgRefresher.Listener {
         refreshViews()
     }
 
+    private fun setFilter(network: String?) {
+        filter = network
+        getPreferences(MODE_PRIVATE).edit().putString(PREF_FILTER, network).apply()
+        refreshViews()
+        feedList.setSelection(0)
+    }
+
+    /** Network filter chips: "All" plus every network with followed accounts. */
+    private fun drawChips(networks: List<String>) {
+        chips.removeAllViews()
+        chipBar.visibility = if (networks.size > 1) View.VISIBLE else View.GONE
+        for (n in listOf<String?>(null) + networks) {
+            val selected = n == filter
+            val count = store.newCount(n)
+            val chip = layoutInflater.inflate(R.layout.chip, chips, false) as TextView
+            chip.text = (n ?: getString(R.string.follow_all)) + if (count > 0) " ($count)" else ""
+            chip.isSelected = selected
+            chip.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            chip.setTextColor(if (selected) accentColor else normalColor)
+            chip.setOnClickListener { setFilter(n) }
+            chips.addView(chip)
+        }
+    }
+
     /** Redraws everything from the store; cheap enough to call on every change. */
     private fun refreshViews() {
-        val accounts = store.accounts()
-        feedAdapter.update(store.feed(), accounts.associateBy { it.username })
-        accountsAdapter.update(accounts)
+        val all = store.accounts()
+        val networks = store.networks()
+        if (filter != null && filter !in networks) filter = null
+        feedAdapter.update(store.feed(filter), all.associateBy { it.key })
+        accountsAdapter.update(store.accounts(filter))
+        drawChips(networks)
 
-        val newTotal = store.newCount()
+        val newTotal = store.newCount(filter)
         tabFeed.text = if (newTotal > 0) getString(R.string.ig_tab_feed_new, newTotal) else getString(R.string.tab_feed)
-        tabAccounts.text = getString(R.string.ig_tab_accounts_n, accounts.size)
-        toolbar.menu.findItem(R.id.action_login)?.title =
-            getString(if (client.isLoggedIn) R.string.ig_logged_in else R.string.ig_login)
+        tabAccounts.text = getString(R.string.ig_tab_accounts_n, accountsAdapter.count)
 
         val listEmpty = if (showingFeed) feedAdapter.count == 0 else accountsAdapter.count == 0
         feedList.visibility = if (showingFeed && !listEmpty) View.VISIBLE else View.GONE
         accountsList.visibility = if (!showingFeed && !listEmpty) View.VISIBLE else View.GONE
         empty.visibility = if (listEmpty) View.VISIBLE else View.GONE
-        empty.text = getString(
-            when {
-                accounts.isEmpty() -> R.string.ig_empty_no_accounts
-                showingFeed -> R.string.ig_empty_feed
-                else -> R.string.ig_empty_no_accounts
-            },
-        )
+        empty.text = getString(if (all.isEmpty() || !showingFeed) R.string.follow_empty_no_accounts else R.string.ig_empty_feed)
 
-        val text = stopReason ?: progressText ?: if (!client.isLoggedIn && accounts.isNotEmpty()) getString(R.string.ig_banner_logged_out) else null
+        val text = (notes + listOfNotNull(progressText)).joinToString("\n").ifEmpty { null }
         banner.visibility = if (text != null) View.VISIBLE else View.GONE
         banner.text = text
-        banner.setOnClickListener(if (text != null && stopReason == null && progressText == null) View.OnClickListener { IgUi.login(this) } else null)
     }
 
-    override fun onRefreshProgress(done: Int, total: Int, current: String?) {
-        progressText = if (current != null) getString(R.string.ig_banner_refreshing, done + 1, total, current) else progressText
+    override fun onRefreshProgress(done: Int, total: Int, current: Account?) {
+        if (current != null) progressText = getString(R.string.follow_banner_refreshing, done + 1, total, current.network, current.label)
         refreshViews()
     }
 
-    override fun onRefreshFinished(stoppedReason: String?) {
+    override fun onRefreshFinished(notes: List<String>) {
         progressText = null
-        stopReason = stoppedReason
+        this.notes = notes
         refreshViews()
     }
 
@@ -205,73 +221,70 @@ class IgActivity : Activity(), IgRefresher.Listener {
             when (requestCode) {
                 REQUEST_EXPORT -> {
                     contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(store.export()) }
-                    IgUi.toast(this, getString(R.string.export_done, store.accounts().size))
+                    FollowUi.toast(this, getString(R.string.export_done, store.accounts().size))
                 }
                 REQUEST_IMPORT -> {
                     val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
                     val added = store.import(text)
-                    IgUi.toast(this, getString(R.string.import_done, added))
+                    FollowUi.toast(this, getString(R.string.import_done, added))
                     if (added > 0 && !refresher.isRunning) refresher.start(force = false)
                 }
             }
         } catch (e: Exception) {
-            IgUi.toast(this, getString(R.string.file_error, e.message ?: e.javaClass.simpleName))
+            FollowUi.toast(this, getString(R.string.file_error, e.message ?: e.javaClass.simpleName))
         }
     }
 
     // --- adapters ------------------------------------------------------------------------------------
 
     private inner class FeedAdapter : BaseAdapter() {
-        private var items: List<IgPost> = emptyList()
-        private var accounts: Map<String, IgAccount> = emptyMap()
+        private var items: List<Post> = emptyList()
+        private var accounts: Map<String, Account> = emptyMap()
 
-        fun update(posts: List<IgPost>, byName: Map<String, IgAccount>) {
+        fun update(posts: List<Post>, byKey: Map<String, Account>) {
             items = posts
-            accounts = byName
+            accounts = byKey
             notifyDataSetChanged()
         }
 
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
-        override fun getItemId(position: Int) = items[position].shortcode.hashCode().toLong()
+        override fun getItemId(position: Int) = (items[position].accountKey + items[position].id).hashCode().toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: layoutInflater.inflate(R.layout.item_ig_post, parent, false)
+            val view = convertView ?: layoutInflater.inflate(R.layout.item_post, parent, false)
             val post = items[position]
-            IgUi.bindPost(view, post, accounts[post.username], showHeader = true, images = images)
-            view.findViewById<View>(R.id.post_header).setOnClickListener { openAccount(post.username) }
+            FollowUi.bindPost(view, post, accounts[post.accountKey], showHeader = true, images = images)
+            view.findViewById<View>(R.id.post_header).setOnClickListener { openAccount(post.accountKey) }
             return view
         }
     }
 
     private inner class AccountsAdapter : BaseAdapter() {
-        private var items: List<IgAccount> = emptyList()
+        private var items: List<Account> = emptyList()
 
-        fun update(accounts: List<IgAccount>) {
+        fun update(accounts: List<Account>) {
             items = accounts
             notifyDataSetChanged()
         }
 
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
-        override fun getItemId(position: Int) = items[position].username.hashCode().toLong()
+        override fun getItemId(position: Int) = items[position].key.hashCode().toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: layoutInflater.inflate(R.layout.item_ig_account, parent, false)
+            val view = convertView ?: layoutInflater.inflate(R.layout.item_account, parent, false)
             val a = items[position]
             val avatar = view.findViewById<ImageView>(R.id.acc_avatar)
-            IgUi.roundAvatar(avatar)
-            images.load(a.avatarUrl, avatar, IgUi.px(this@IgActivity, 48), R.drawable.avatar_placeholder)
-            view.findViewById<TextView>(R.id.acc_user).text = "@" + a.username
-            view.findViewById<TextView>(R.id.acc_name).apply {
-                text = a.fullName.orEmpty()
-                visibility = if (a.fullName.isNullOrBlank()) View.GONE else View.VISIBLE
-            }
+            FollowUi.roundAvatar(avatar)
+            images.load(a.avatarUrl, avatar, FollowUi.px(this@FollowActivity, 48), R.drawable.avatar_placeholder)
+            view.findViewById<TextView>(R.id.acc_user).text = a.label
+            view.findViewById<TextView>(R.id.acc_name).text = listOfNotNull(a.network, a.displayName?.takeIf { it.isNotBlank() }).joinToString(" · ")
             view.findViewById<TextView>(R.id.acc_status).apply {
-                text = IgUi.status(this@IgActivity, a, refresher.current == a.username, store.posts(a.username).size)
+                text = FollowUi.status(this@FollowActivity, a, refresher.current == a.key, store.posts(a.key).size)
                 setTextColor(if (a.lastError != null) accentColor else normalColor)
             }
-            val n = store.newCount(a.username)
+            val n = store.newCount(a.key)
             view.findViewById<TextView>(R.id.acc_new).apply {
                 text = getString(R.string.ig_new_n, n)
                 visibility = if (n > 0) View.VISIBLE else View.GONE
@@ -284,5 +297,6 @@ class IgActivity : Activity(), IgRefresher.Listener {
         const val REQUEST_EXPORT = 10
         const val REQUEST_IMPORT = 11
         const val PREF_FEED_TAB = "feed_tab"
+        const val PREF_FILTER = "network_filter"
     }
 }

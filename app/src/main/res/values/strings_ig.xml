@@ -30,4 +30,11 @@
     <string name="ig_stories_loading">Loading stories…</string>
     <string name="ig_stories_none">@%1$s has no current stories.</string>
     <string name="ig_stories_failed">Couldn\'t load stories: %1$s</string>
+    <string name="follow_login">Log in to a network… (optional)</string>
+    <string name="follow_login_title">Log in inside InstaView (optional)</string>
+    <string name="follow_logged_in_as">%1$s ✓ logged in (tap to log out)</string>
+    <string name="follow_logout_confirm">Log out of %1$s inside InstaView?</string>
+    <string name="follow_all">All</string>
+    <string name="follow_empty_no_accounts">You don\'t follow anyone yet.\n\nTap + to add an account on any network, or open a profile and choose ⋮ → Follow.</string>
+    <string name="follow_banner_refreshing">Refreshing %1$d/%2$d: %3$s %4$s</string>
 </resources>

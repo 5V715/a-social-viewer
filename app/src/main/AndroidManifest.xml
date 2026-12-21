@@ -96,11 +96,11 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".ig.IgActivity"
+            android:name=".follow.FollowActivity"
             android:exported="false"
-            android:label="@string/ig_title" />
+            android:label="@string/following_title" />
         <activity
-            android:name=".ig.IgAccountActivity"
+            android:name=".follow.AccountActivity"
             android:exported="false" />
         <activity
             android:name=".ig.StoryActivity"

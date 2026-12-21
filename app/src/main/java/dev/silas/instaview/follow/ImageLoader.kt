@@ -1,4 +1,4 @@
-package dev.silas.instaview.ig
+package dev.silas.instaview.follow
 
 import android.content.Context
 import android.graphics.Bitmap

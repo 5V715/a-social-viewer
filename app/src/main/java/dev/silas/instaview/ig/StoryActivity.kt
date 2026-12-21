@@ -54,7 +54,7 @@ class StoryActivity : Activity() {
         video.setOnCompletionListener { show(index + 1) }
         video.setOnErrorListener { _, _, _ -> main.postDelayed({ show(index + 1) }, 1500); true }
 
-        val client = IgUi.client(this)
+        val client = IgClient(dev.silas.instaview.follow.FollowUi.userAgent(this))
         io.execute {
             val result = client.stories(userId)
             main.post {
@@ -93,7 +93,7 @@ class StoryActivity : Activity() {
         val item = items[index]
         message.text = ""
         shownAt = System.currentTimeMillis()
-        label.text = "@$username" + (item.takenAt?.let { " · " + IgUi.ago(it) } ?: "") + " · ${index + 1}/${items.size}"
+        label.text = "@$username" + (item.takenAt?.let { " · " + dev.silas.instaview.follow.FollowUi.ago(it) } ?: "") + " · ${index + 1}/${items.size}"
         if (item.videoUrl != null) {
             image.visibility = View.GONE
             video.visibility = View.VISIBLE
@@ -103,7 +103,7 @@ class StoryActivity : Activity() {
             video.stopPlayback()
             video.visibility = View.GONE
             image.visibility = View.VISIBLE
-            IgUi.images(this).load(item.imageUrl, image, resources.displayMetrics.widthPixels)
+            dev.silas.instaview.follow.FollowUi.images(this).load(item.imageUrl, image, resources.displayMetrics.widthPixels)
         }
         main.post(tick)
     }
