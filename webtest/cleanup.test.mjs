@@ -8,6 +8,30 @@ const script = readFileSync(new URL('../app/src/main/assets/cleanup.js', import.
 
 const FEED = Array.from({ length: 30 }, (_, i) => `<article style="height:300px">Post ${i}</article>`).join('');
 
+// x.com (Dec 2026, from "Report overlay"): a modal dialog "See this post in the app" (data-state=open,
+// aria-modal) that, while open, locks scrolling, sets body pointer-events:none and cancels wheel and
+// touchmove on the document. It closes on Escape, which lifts all of that.
+const radixDialog = (closesOnEscape) => `<main id="m">${FEED}</main>
+  <div id="dlg" role="dialog" aria-modal="true" data-state="open" class="group fixed inset-0 z-50 flex touch-none"
+       style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center">
+    <div style="background:#fff;padding:20px">See this post in the app<p>Use the app to view all comments and discover more posts.</p><a href="#">Open X</a></div></div>
+  <style id="lock">body[data-scroll-locked]{overflow:hidden!important}</style>
+  <script>
+    function block(e) { if (!e.target.closest || !e.target.closest('#dlg')) e.preventDefault(); }
+    document.body.setAttribute('data-scroll-locked', '1'); document.body.style.pointerEvents = 'none';
+    document.addEventListener('wheel', block, { passive: false }); document.addEventListener('touchmove', block, { passive: false });
+    window.ivClosed = false;
+    if (${closesOnEscape}) document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || window.ivClosed) return;
+      window.ivClosed = true; document.getElementById('dlg').remove(); document.body.removeAttribute('data-scroll-locked');
+      document.body.style.pointerEvents = ''; document.removeEventListener('wheel', block); document.removeEventListener('touchmove', block);
+    });
+  </script>`;
+const scrollable = async (p) => {
+  assert.notEqual(await p.$eval('body', (e) => getComputedStyle(e).overflowY), 'hidden', 'body not scroll-locked');
+  assert.notEqual(await p.$eval('body', (e) => getComputedStyle(e).pointerEvents), 'none', 'taps not blocked');
+};
+
 const cases = {
   'instagram login wall': {
     html: `<style>body{overflow:hidden}</style>
@@ -38,6 +62,56 @@ const cases = {
       <div id="cookie" aria-modal="true" style="position:fixed;bottom:0;left:0;right:0;background:#fff">Cookies von Instagram erlauben?</div>
       <div id="promo" style="position:fixed;bottom:100px;left:0;right:0;background:#fff">App öffnen für das beste Erlebnis</div>`,
     hidden: ['#cookie', '#promo'], visible: [],
+  },
+  // x.com logged out: a layer with a transparent full-screen mask and a cookie sheet; html scroll
+  // locked by an inline style that the page re-applies.
+  'x.com cookie sheet without decline button: sheet and mask hidden, scroll stays unlocked': {
+    html: `<div id="react-root"><main id="m">${FEED}</main></div>
+      <div id="layers">
+        <div id="mask" style="position:absolute;top:0;left:0;width:100%;height:100vh;z-index:5"></div>
+        <div id="sheet" style="position:fixed;left:0;right:0;bottom:0;background:#fff;z-index:6">
+          Did someone say … cookies? X and its partners use cookies. <button>Accept all cookies</button></div></div>
+      <script>document.documentElement.style.overflow = 'hidden';
+        setTimeout(function () { document.documentElement.style.overflow = 'hidden'; }, 900);</script>`,
+    hidden: ['#mask'], visible: ['#m'],
+    check: async (p) => {
+      await p.waitForTimeout(1200);
+      assert.notEqual(await p.$eval('html', (e) => getComputedStyle(e).overflowY), 'hidden', 'html lock re-applied by page is overridden');
+      assert.equal(await p.evaluate(() => document.elementFromPoint(195, 400).closest('#m') !== null), true, 'taps reach the content');
+      assert.equal(await p.isVisible('#sheet'), false, 'cookie sheet hidden');
+    },
+  },
+  'cookie banner with "Refuse non-essential cookies": declined, site closes it itself': {
+    html: `<main id="m">${FEED}</main>
+      <div id="sheet" role="dialog" style="position:fixed;left:0;right:0;bottom:0;background:#fff">
+        Did someone say … cookies? <button id="acc">Accept all cookies</button>
+        <button id="ref">Refuse non-essential cookies</button></div>
+      <script>document.documentElement.style.overflow = 'hidden'; window.choice = '';
+        document.getElementById('acc').onclick = function () { window.choice = 'accept'; };
+        document.getElementById('ref').onclick = function () { window.choice = 'refuse';
+          document.getElementById('sheet').remove(); document.documentElement.style.overflow = ''; };</script>`,
+    hidden: [], visible: ['#m'],
+    check: async (p) => {
+      assert.equal(await p.evaluate(() => window.choice), 'refuse');
+      assert.equal(await p.$('#sheet'), null, 'site removed its banner');
+      assert.notEqual(await p.$eval('html', (e) => getComputedStyle(e).overflowY), 'hidden');
+    },
+  },
+  'x.com "See this post in the app" modal: closed with Escape, page lifts its own lock': {
+    html: radixDialog(true), hidden: [], visible: ['#m'],
+    after: async (p) => { await p.waitForTimeout(500); },
+    check: async (p) => {
+      assert.equal(await p.evaluate(() => window.ivClosed), true, 'closed the page\'s own way');
+      assert.equal(await p.$('#dlg'), null);
+      assert.equal(await p.evaluate(() => !new WheelEvent('wheel', { cancelable: true, bubbles: true }).defaultPrevented &&
+        document.querySelector('#m').dispatchEvent(new WheelEvent('wheel', { cancelable: true, bubbles: true }))), true, 'wheel not cancelled');
+      await scrollable(p);
+    },
+  },
+  'modal that ignores Escape: hidden, tap block and scroll lock overridden': {
+    html: radixDialog(false), hidden: ['#dlg'], visible: ['#m'],
+    after: async (p) => { await p.waitForTimeout(900); },
+    check: scrollable,
   },
   'long content dialog stays': {
     html: `<main>${FEED}</main><div id="post" role="dialog" style="position:fixed;inset:5%;background:#fff;overflow:auto">
