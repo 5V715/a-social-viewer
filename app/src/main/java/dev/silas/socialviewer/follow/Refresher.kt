@@ -115,7 +115,7 @@ class Refresher(
     private val prefs = context.getSharedPreferences("refresh", Context.MODE_PRIVATE)
     private val viewer = dev.silas.socialviewer.StoryViewerPrefs(context)
     private val storyScripts by lazy {
-        listOf("viewerfill.js", "viewerstories.js").joinToString("\n;") { name ->
+        listOf("viewerfill.js", "viewerstories.js", "pagereport.js").joinToString("\n;") { name ->
             context.assets.open(name).bufferedReader().use { it.readText() }
         }
     }
