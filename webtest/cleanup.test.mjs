@@ -8,6 +8,30 @@ const script = readFileSync(new URL('../app/src/main/assets/cleanup.js', import.
 
 const FEED = Array.from({ length: 30 }, (_, i) => `<article style="height:300px">Post ${i}</article>`).join('');
 
+// x.com (Dec 2026, from "Report overlay"): a modal dialog "See this post in the app" (data-state=open,
+// aria-modal) that, while open, locks scrolling, sets body pointer-events:none and cancels wheel and
+// touchmove on the document. It closes on Escape, which lifts all of that.
+const radixDialog = (closesOnEscape) => `<main id="m">${FEED}</main>
+  <div id="dlg" role="dialog" aria-modal="true" data-state="open" class="group fixed inset-0 z-50 flex touch-none"
+       style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center">
+    <div style="background:#fff;padding:20px">See this post in the app<p>Use the app to view all comments and discover more posts.</p><a href="#">Open X</a></div></div>
+  <style id="lock">body[data-scroll-locked]{overflow:hidden!important}</style>
+  <script>
+    function block(e) { if (!e.target.closest || !e.target.closest('#dlg')) e.preventDefault(); }
+    document.body.setAttribute('data-scroll-locked', '1'); document.body.style.pointerEvents = 'none';
+    document.addEventListener('wheel', block, { passive: false }); document.addEventListener('touchmove', block, { passive: false });
+    window.ivClosed = false;
+    if (${closesOnEscape}) document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || window.ivClosed) return;
+      window.ivClosed = true; document.getElementById('dlg').remove(); document.body.removeAttribute('data-scroll-locked');
+      document.body.style.pointerEvents = ''; document.removeEventListener('wheel', block); document.removeEventListener('touchmove', block);
+    });
+  </script>`;
+const scrollable = async (p) => {
+  assert.notEqual(await p.$eval('body', (e) => getComputedStyle(e).overflowY), 'hidden', 'body not scroll-locked');
+  assert.notEqual(await p.$eval('body', (e) => getComputedStyle(e).pointerEvents), 'none', 'taps not blocked');
+};
+
 const cases = {
   'instagram login wall': {
     html: `<style>body{overflow:hidden}</style>
@@ -72,6 +96,22 @@ const cases = {
       assert.equal(await p.$('#sheet'), null, 'site removed its banner');
       assert.notEqual(await p.$eval('html', (e) => getComputedStyle(e).overflowY), 'hidden');
     },
+  },
+  'x.com "See this post in the app" modal: closed with Escape, page lifts its own lock': {
+    html: radixDialog(true), hidden: [], visible: ['#m'],
+    after: async (p) => { await p.waitForTimeout(500); },
+    check: async (p) => {
+      assert.equal(await p.evaluate(() => window.ivClosed), true, 'closed the page\'s own way');
+      assert.equal(await p.$('#dlg'), null);
+      assert.equal(await p.evaluate(() => !new WheelEvent('wheel', { cancelable: true, bubbles: true }).defaultPrevented &&
+        document.querySelector('#m').dispatchEvent(new WheelEvent('wheel', { cancelable: true, bubbles: true }))), true, 'wheel not cancelled');
+      await scrollable(p);
+    },
+  },
+  'modal that ignores Escape: hidden, tap block and scroll lock overridden': {
+    html: radixDialog(false), hidden: ['#dlg'], visible: ['#m'],
+    after: async (p) => { await p.waitForTimeout(900); },
+    check: scrollable,
   },
   'long content dialog stays': {
     html: `<main>${FEED}</main><div id="post" role="dialog" style="position:fixed;inset:5%;background:#fff;overflow:auto">

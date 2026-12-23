@@ -34,7 +34,7 @@
     'a[href^="intent:"]', 'a[href*="play.google.com/store"]', 'a[href*="apps.apple.com"]',
     'a[href*="onelink.me"]', 'a[href*=".app.link"]', 'a[href*="app.adjust.com"]'
   ].join(',') + '{display:none!important}' +
-    'html[data-iv-unlock],html[data-iv-unlock] body{overflow-y:auto!important;overscroll-behavior-y:auto!important;touch-action:auto!important}';
+    'html[data-iv-unlock],html[data-iv-unlock] body{overflow-y:auto!important;overscroll-behavior-y:auto!important;touch-action:auto!important;pointer-events:auto!important}';
 
   function addStyle() {
     if (!document.head || document.getElementById('iv-style')) return;
@@ -56,6 +56,31 @@
       if (DECLINE.test(t)) { el.setAttribute('data-iv-declined', ''); btns[i].click(); return true; }
     }
     return false;
+  }
+
+  /**
+   * Modal nag dialogs: close them the page's own way first (a close button, else Escape), because
+   * a merely hidden modal keeps its scroll lock, tap block (body pointer-events) and gesture
+   * blocking listeners (e.g. the "See this post in the app" dialog on x.com). Returns true if a
+   * close was attempted.
+   */
+  var CLOSE = /^(close|dismiss|schließen|schliessen|not now|jetzt nicht|maybe later|später|no,? thanks|nein,? danke|×|✕)$/i;
+  function closeDialog(el) {
+    if (el.hasAttribute('data-iv-closing')) return false;
+    var modal = el.getAttribute('aria-modal') === 'true' || el.getAttribute('role') === 'dialog' ||
+      el.getAttribute('role') === 'alertdialog' || el.tagName === 'DIALOG' || el.hasAttribute('data-state');
+    if (!modal) return false;
+    el.setAttribute('data-iv-closing', '');
+    var btns = el.querySelectorAll('button,[role="button"]');
+    for (var i = 0; i < btns.length; i++) {
+      var label = (btns[i].getAttribute('aria-label') || btns[i].innerText || '').trim();
+      if (CLOSE.test(label)) { btns[i].click(); return true; }
+    }
+    if (el.tagName === 'DIALOG' && el.close) { try { el.close(); return true; } catch (e) {} }
+    var esc = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
+    (el.contains(document.activeElement) ? document.activeElement : el).dispatchEvent(new KeyboardEvent('keydown', esc));
+    document.dispatchEvent(new KeyboardEvent('keydown', esc));
+    return true;
   }
 
   /**
@@ -152,8 +177,8 @@
     var text = (el.innerText || '').trim();
     var r = el.getBoundingClientRect();
     if (text && NAG.test(text)) {
-      // Give the site a moment to close its own banner; hide it anyway on the next sweep.
-      if (declineCookies(el)) { schedule(); return false; }
+      // Closed the page's own way where possible (lifts its locks), and hidden right away regardless.
+      if (!declineCookies(el)) closeDialog(el);
       hide(el); return true;
     }
     // Empty dimmed / blurred backdrop over the page.
@@ -196,6 +221,8 @@
         // with !important keeps winning over those.
         document.documentElement.setAttribute('data-iv-unlock', '');
       }
+      // Modal libraries switch off taps outside the dialog this way.
+      if (cs.pointerEvents === 'none') document.documentElement.setAttribute('data-iv-unlock', '');
       if (el === document.body && cs.position === 'fixed') {
         el.style.setProperty('position', 'static', 'important');
         el.style.removeProperty('top');
