@@ -39,6 +39,40 @@ const cases = {
       <div id="promo" style="position:fixed;bottom:100px;left:0;right:0;background:#fff">App öffnen für das beste Erlebnis</div>`,
     hidden: ['#cookie', '#promo'], visible: [],
   },
+  // x.com logged out: a layer with a transparent full-screen mask and a cookie sheet; html scroll
+  // locked by an inline style that the page re-applies.
+  'x.com cookie sheet without decline button: sheet and mask hidden, scroll stays unlocked': {
+    html: `<div id="react-root"><main id="m">${FEED}</main></div>
+      <div id="layers">
+        <div id="mask" style="position:absolute;top:0;left:0;width:100%;height:100vh;z-index:5"></div>
+        <div id="sheet" style="position:fixed;left:0;right:0;bottom:0;background:#fff;z-index:6">
+          Did someone say … cookies? X and its partners use cookies. <button>Accept all cookies</button></div></div>
+      <script>document.documentElement.style.overflow = 'hidden';
+        setTimeout(function () { document.documentElement.style.overflow = 'hidden'; }, 900);</script>`,
+    hidden: ['#mask'], visible: ['#m'],
+    check: async (p) => {
+      await p.waitForTimeout(1200);
+      assert.notEqual(await p.$eval('html', (e) => getComputedStyle(e).overflowY), 'hidden', 'html lock re-applied by page is overridden');
+      assert.equal(await p.evaluate(() => document.elementFromPoint(195, 400).closest('#m') !== null), true, 'taps reach the content');
+      assert.equal(await p.isVisible('#sheet'), false, 'cookie sheet hidden');
+    },
+  },
+  'cookie banner with "Refuse non-essential cookies": declined, site closes it itself': {
+    html: `<main id="m">${FEED}</main>
+      <div id="sheet" role="dialog" style="position:fixed;left:0;right:0;bottom:0;background:#fff">
+        Did someone say … cookies? <button id="acc">Accept all cookies</button>
+        <button id="ref">Refuse non-essential cookies</button></div>
+      <script>document.documentElement.style.overflow = 'hidden'; window.choice = '';
+        document.getElementById('acc').onclick = function () { window.choice = 'accept'; };
+        document.getElementById('ref').onclick = function () { window.choice = 'refuse';
+          document.getElementById('sheet').remove(); document.documentElement.style.overflow = ''; };</script>`,
+    hidden: [], visible: ['#m'],
+    check: async (p) => {
+      assert.equal(await p.evaluate(() => window.choice), 'refuse');
+      assert.equal(await p.$('#sheet'), null, 'site removed its banner');
+      assert.notEqual(await p.$eval('html', (e) => getComputedStyle(e).overflowY), 'hidden');
+    },
+  },
   'long content dialog stays': {
     html: `<main>${FEED}</main><div id="post" role="dialog" style="position:fixed;inset:5%;background:#fff;overflow:auto">
       ${'Caption text with log in mention. '.repeat(40)}</div>`,

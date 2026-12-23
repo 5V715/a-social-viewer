@@ -30,10 +30,11 @@
     '[class*="OpenInApp" i]', '[class*="open-in-app" i]', '[class*="open_in_app" i]',
     '[class*="AppBanner" i]', '[class*="app-banner" i]', '[class*="smart-banner" i]', '[class*="smartbanner" i]',
     '[class*="AppInstall" i]', '[class*="app-install" i]', '[class*="download-app" i]', '[class*="DownloadApp" i]',
-    '[class*="xpromo" i]', '[id*="xpromo" i]', '[bundlename*="xpromo" i]', '[class*="upsell" i]',
+    '[class*="xpromo" i]', '[data-testid="BottomBar"]', '[id*="xpromo" i]', '[bundlename*="xpromo" i]', '[class*="upsell" i]',
     'a[href^="intent:"]', 'a[href*="play.google.com/store"]', 'a[href*="apps.apple.com"]',
     'a[href*="onelink.me"]', 'a[href*=".app.link"]', 'a[href*="app.adjust.com"]'
-  ].join(',') + '{display:none!important}';
+  ].join(',') + '{display:none!important}' +
+    'html[data-iv-unlock],html[data-iv-unlock] body{overflow-y:auto!important;overscroll-behavior-y:auto!important;touch-action:auto!important}';
 
   function addStyle() {
     if (!document.head || document.getElementById('iv-style')) return;
@@ -43,11 +44,45 @@
     document.head.appendChild(s);
   }
 
+  // Cookie banners: pick the "essential only" choice when offered, so the site closes its own banner
+  // and lifts its own scroll lock (the most private choice; nothing optional is accepted).
+  var COOKIES = /cookie/i;
+  var DECLINE = /^(refuse non-essential cookies|reject (all|all cookies|non-essential( cookies)?|optional( cookies)?)|decline (all|optional|non-essential)( cookies)?|only (allow )?(essential|necessary)( cookies)?|use (only )?(essential|necessary) cookies( only)?|necessary only|essential only|nur (notwendige|erforderliche|essenzielle)( cookies)?( (erlauben|zulassen|akzeptieren|verwenden))?|(alle )?ablehnen|optionale cookies ablehnen|nicht notwendige cookies ablehnen)$/i;
+  function declineCookies(el) {
+    if (el.hasAttribute('data-iv-declined') || !COOKIES.test(el.innerText || '')) return false;
+    var btns = el.querySelectorAll('button,[role="button"],a,input[type="button"],input[type="submit"]');
+    for (var i = 0; i < btns.length; i++) {
+      var t = ((btns[i].innerText || btns[i].value || '') + '').trim().replace(/\s+/g, ' ');
+      if (DECLINE.test(t)) { el.setAttribute('data-iv-declined', ''); btns[i].click(); return true; }
+    }
+    return false;
+  }
+
+  /**
+   * Empty full-screen layers next to a removed overlay (a transparent "mask" that catches taps
+   * and scrolling, e.g. on x.com). Checked among the siblings of the overlay and of its parents.
+   */
+  function hideMasks(el) {
+    for (var n = el, depth = 0; n && n.parentElement && n !== document.body && depth < 3; n = n.parentElement, depth++) {
+      var sibs = n.parentElement.children;
+      for (var i = 0; i < sibs.length; i++) {
+        var m = sibs[i];
+        if (m === n || m.hasAttribute(HIDE) || m === document.body) continue;
+        var cs = getComputedStyle(m);
+        if (cs.position !== 'absolute' && cs.position !== 'fixed') continue;
+        if (!coversViewport(m.getBoundingClientRect()) || (m.innerText || '').trim().length > 0) continue;
+        if (cs.backgroundImage !== 'none' || m.querySelector('img,video,canvas,picture,iframe,svg,a[href]')) continue;
+        hide(m);
+      }
+    }
+  }
+
   function hide(el) {
     if (!el || el === document.body || el === document.documentElement || el.hasAttribute(HIDE)) return;
     el.setAttribute(HIDE, '');
     el.style.setProperty('display', 'none', 'important');
     window.__iv.hidden++;
+    hideMasks(el);
   }
 
   // Links to single posts on any supported site (Instagram, TikTok, X, Threads, Reddit, Pinterest).
@@ -116,7 +151,11 @@
     if (isContent(el)) return false;
     var text = (el.innerText || '').trim();
     var r = el.getBoundingClientRect();
-    if (text && NAG.test(text)) { hide(el); return true; }
+    if (text && NAG.test(text)) {
+      // Give the site a moment to close its own banner; hide it anyway on the next sweep.
+      if (declineCookies(el)) { schedule(); return false; }
+      hide(el); return true;
+    }
     // Empty dimmed / blurred backdrop over the page.
     if (coversViewport(r) && text.length < 20 && !el.querySelector('img,canvas,picture') &&
         (isTransparentBg(cs) || cs.backdropFilter !== 'none')) {
@@ -151,7 +190,12 @@
   function unlock() {
     [document.documentElement, document.body].forEach(function (el) {
       var cs = getComputedStyle(el);
-      if (cs.overflow === 'hidden' || cs.overflowY === 'hidden') el.style.setProperty('overflow', 'auto', 'important');
+      if (cs.overflow === 'hidden' || cs.overflowY === 'hidden' || cs.overflowY === 'clip') {
+        el.style.setProperty('overflow', 'auto', 'important');
+        // Pages re-apply their lock with plain inline styles (which replace ours); a stylesheet rule
+        // with !important keeps winning over those.
+        document.documentElement.setAttribute('data-iv-unlock', '');
+      }
       if (el === document.body && cs.position === 'fixed') {
         el.style.setProperty('position', 'static', 'important');
         el.style.removeProperty('top');
